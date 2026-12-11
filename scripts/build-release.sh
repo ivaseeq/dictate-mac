@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+test "$(uname -m)" = arm64
+version=$(.venv/bin/python -c 'from dictate_mac import __version__; print(__version__)')
+if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
+    test "$GITHUB_REF_NAME" = "v$version"
+fi
+./build.sh
+app="dist/DictateMac Phrase Insertion.app"
+mv dist/DictateMac.app "$app"
+.venv/bin/python scripts/bundle-notices.py "$app" uv.lock
+.venv/bin/python scripts/audit-bundle.py "$app"
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
+mkdir -p release
+name="DictateMac-v$version-macos-arm64.zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "release/$name"
+(cd release && shasum -a 256 "$name" > "$name.sha256")
+unzip -tq "release/$name"
+verify_dir=$(mktemp -d)
+trap 'rm -rf "$verify_dir"' EXIT
+ditto -x -k "release/$name" "$verify_dir"
+verified="$verify_dir/${app##*/}"
+codesign --verify --deep --strict "$verified"
+test "$("$verified/Contents/MacOS/DictateMac" --version)" = "dictate-mac $version"
+test "$(lipo -archs "$verified/Contents/MacOS/DictateMac")" = arm64
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$verified/Contents/Info.plist")" = com.local.dictate-mac.phrase-insertion
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleName' "$verified/Contents/Info.plist")" = "DictateMac Phrase Insertion"

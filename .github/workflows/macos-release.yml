@@ -1,0 +1,39 @@
+name: macOS arm64 release build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [OP/binary-release]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: false
+      - name: Install locked build dependencies
+        run: |
+          test "$(uname -m)" = arm64
+          uv sync --locked --managed-python --python 3.13.18
+      - name: Test source
+        run: .venv/bin/python -m unittest tests.test_dictation_feedback tests.test_phrase_insertion
+      - name: Build, audit and verify the archive
+        run: scripts/build-release.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dictate-mac-arm64
+          path: |
+            release/DictateMac-*-macos-arm64.zip
+            release/DictateMac-*-macos-arm64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14

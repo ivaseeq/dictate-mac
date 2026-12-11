@@ -1233,7 +1233,7 @@ def main() -> None:
         "argv_emulation": False,
         "iconfile": str(ICNS_FILE),
         "plist": {
-            "CFBundleName": "DictateMac",
+            "CFBundleName": "DictateMac Phrase Insertion",
             "CFBundleDisplayName": "DictateMac Phrase Insertion",
             "CFBundleIdentifier": "com.local.dictate-mac.phrase-insertion",
             "CFBundleShortVersionString": APP_VERSION,
