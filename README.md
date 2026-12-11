@@ -90,7 +90,7 @@ Command Line Tools (`xcode-select --install`).
 ### Install or update with mise
 
 The [latest GitHub release](https://github.com/ivaseeq/dictate-mac/releases/latest)
-provides an Apple Silicon app ZIP for macOS 15 or newer and its SHA-256 checksum.
+provides an Apple Silicon app ZIP for macOS 26 or newer and its SHA-256 checksum.
 
 ```bash
 mise use --global github:ivaseeq/dictate-mac@latest
