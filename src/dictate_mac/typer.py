@@ -38,13 +38,32 @@ PASTE_SETTLE_S = 0.15  # pause between setting the clipboard and Cmd+V
 PASTE_RESTORE_DELAY_S = 0.25  # pause before restoring the old clipboard
 
 
-def _post_unicode(chars: str) -> None:
+class FocusChanged(Exception):
+    """Automatic output stopped before the full string was dispatched."""
+
+    def __init__(self, sent_chars=0):
+        super().__init__()
+        self.sent_chars = sent_chars
+
+
+def _post_pair(down, up, target=None):
+    from Quartz import CGEventPost, CGEventPostToPid, kCGHIDEventTap
+
+    if target is None:
+        CGEventPost(kCGHIDEventTap, down)
+        CGEventPost(kCGHIDEventTap, up)
+    else:
+        if not target.is_current():
+            raise FocusChanged
+        CGEventPostToPid(target.pid, down)
+        CGEventPostToPid(target.pid, up)
+
+
+def _post_unicode(chars: str, target=None) -> None:
     """Send a single character (or small chunk) as a Unicode keystroke."""
     from Quartz import (
         CGEventCreateKeyboardEvent,
         CGEventKeyboardSetUnicodeString,
-        CGEventPost,
-        kCGHIDEventTap,
     )
 
     if not chars:
@@ -52,30 +71,28 @@ def _post_unicode(chars: str) -> None:
 
     down = CGEventCreateKeyboardEvent(None, 0, True)
     up = CGEventCreateKeyboardEvent(None, 0, False)
-    CGEventKeyboardSetUnicodeString(down, len(chars), chars)
-    CGEventKeyboardSetUnicodeString(up, len(chars), chars)
+    units = len(chars.encode("utf-16-le")) // 2
+    CGEventKeyboardSetUnicodeString(down, units, chars)
+    CGEventKeyboardSetUnicodeString(up, units, chars)
 
-    CGEventPost(kCGHIDEventTap, down)
-    CGEventPost(kCGHIDEventTap, up)
+    _post_pair(down, up, target)
 
 
-def _post_return() -> None:
+def _post_return(target=None) -> None:
     from Quartz import (
         CGEventCreateKeyboardEvent,
-        CGEventPost,
-        kCGHIDEventTap,
     )
 
     down = CGEventCreateKeyboardEvent(None, RETURN_KEYCODE, True)
     up = CGEventCreateKeyboardEvent(None, RETURN_KEYCODE, False)
-    CGEventPost(kCGHIDEventTap, down)
-    CGEventPost(kCGHIDEventTap, up)
+    _post_pair(down, up, target)
 
 
 def type_text_quartz(
     text: str,
     per_char_delay_ms: int = DEFAULT_PER_CHAR_DELAY_MS,
     newline_returns: bool = True,
+    target=None,
 ) -> None:
     """Type ``text`` character-by-character using CGEvent Unicode events.
 
@@ -93,29 +110,31 @@ def type_text_quartz(
     # time to settle.
     time.sleep(0.15)
 
-    for ch in text:
-        if ch == "\n" and newline_returns:
-            _post_return()
-        else:
-            _post_unicode(ch)
+    for index, ch in enumerate(text):
+        try:
+            if ch == "\n" and newline_returns:
+                _post_return(target)
+            else:
+                _post_unicode(ch, target)
+        except Exception as exc:
+            if target is None:
+                raise
+            raise FocusChanged(index) from exc
         time.sleep(delay)
 
 
-def _post_cmd_v() -> None:
+def _post_cmd_v(target=None) -> None:
     from Quartz import (
         CGEventCreateKeyboardEvent,
-        CGEventPost,
         CGEventSetFlags,
         kCGEventFlagMaskCommand,
-        kCGHIDEventTap,
     )
 
     down = CGEventCreateKeyboardEvent(None, PASTE_KEYCODE, True)
     up = CGEventCreateKeyboardEvent(None, PASTE_KEYCODE, False)
     CGEventSetFlags(down, kCGEventFlagMaskCommand)
     CGEventSetFlags(up, kCGEventFlagMaskCommand)
-    CGEventPost(kCGHIDEventTap, down)
-    CGEventPost(kCGHIDEventTap, up)
+    _post_pair(down, up, target)
 
 
 def _snapshot_pasteboard(pb) -> list:
@@ -136,6 +155,7 @@ def paste_text(
     text: str,
     restore_delay_s: float = PASTE_RESTORE_DELAY_S,
     restore_clipboard: bool = True,
+    target=None,
 ) -> None:
     """Instant insertion: clipboard + simulated Cmd+V.
 
@@ -162,25 +182,35 @@ def paste_text(
         from AppKit import NSPasteboard, NSPasteboardTypeString
 
         pb = NSPasteboard.generalPasteboard()
-        old = _snapshot_pasteboard(pb) if restore_clipboard else []
+        old = _snapshot_pasteboard(pb) if restore_clipboard or target is not None else []
+        sent = False
+        generation = pb.clearContents()
         try:
-            pb.clearContents()
-            pb.setString_forType_(text, NSPasteboardTypeString)
+            if not pb.setString_forType_(text, NSPasteboardTypeString):
+                raise RuntimeError("Could not write transcript to clipboard")
 
             time.sleep(PASTE_SETTLE_S)
-            _post_cmd_v()
+            if pb.changeCount() != generation:
+                raise RuntimeError("Clipboard changed before paste")
+            if target is None:
+                _post_cmd_v()
+            else:
+                _post_cmd_v(target)
+            sent = True
 
             if restore_clipboard:
                 # Give the receiving app time to read the pasteboard before
                 # we overwrite it with the restored content.
                 time.sleep(restore_delay_s)
         finally:
-            if restore_clipboard:
+            restore = restore_clipboard or (target is not None and not sent)
+            if restore and pb.changeCount() == generation:
                 pb.clearContents()
                 if old:
                     pb.writeObjects_(old)
     except Exception:  # noqa: BLE001
         logger.exception("paste_text failed")
+        raise
 
 
 def type_text_osascript(text: str) -> None:
@@ -200,7 +230,7 @@ def type_text_osascript(text: str) -> None:
         "set_text(" + _applescript_quote(text) + ")"
     )
     logger.info("typing %d chars via osascript", len(text))
-    subprocess.run(["osascript", "-e", script], check=False)
+    subprocess.run(["osascript", "-e", script], check=True)
 
 
 def _applescript_quote(s: str) -> str:
@@ -215,12 +245,18 @@ def type_text(
     backend: str = "quartz",
     per_char_delay_ms: int = DEFAULT_PER_CHAR_DELAY_MS,
     paste_restore_clipboard: bool = True,
+    target=None,
 ) -> None:
     """Dispatch to the selected backend."""
+    guarded = {"target": target} if target is not None else {}
+    if target is not None and not target.is_current():
+        raise FocusChanged
     if backend == "paste":
-        paste_text(text, restore_clipboard=paste_restore_clipboard)
+        paste_text(text, restore_clipboard=paste_restore_clipboard, **guarded)
         return
     if backend == "osascript":
+        if target is not None:
+            raise FocusChanged
         type_text_osascript(text)
         return
-    type_text_quartz(text, per_char_delay_ms=per_char_delay_ms)
+    type_text_quartz(text, per_char_delay_ms=per_char_delay_ms, **guarded)

@@ -29,10 +29,9 @@ Notes / sharp edges
   is non-empty. Modern setuptools copies ``[project] dependencies``
   from ``pyproject.toml`` straight into ``install_requires`` — see
   :func:`_noop_dependencies` below for the monkeypatch.
-* No code signing (``setup.py`` does not call ``codesign``). Local use
-  only — TCC permissions (Microphone, Accessibility, Input Monitoring)
-  are granted to ``com.local.dictate-mac`` manually in System
-  Settings → Privacy & Security.
+* The post-build pipeline applies an ad-hoc signature. TCC permissions
+  (Microphone, Accessibility, Input Monitoring) are granted to
+  ``com.local.dictate-mac.phrase-insertion`` in System Settings.
 """
 
 from __future__ import annotations
@@ -1235,11 +1234,11 @@ def main() -> None:
         "iconfile": str(ICNS_FILE),
         "plist": {
             "CFBundleName": "DictateMac",
-            "CFBundleDisplayName": "Dictate Mac",
-            "CFBundleIdentifier": "com.local.dictate-mac",
+            "CFBundleDisplayName": "DictateMac Phrase Insertion",
+            "CFBundleIdentifier": "com.local.dictate-mac.phrase-insertion",
             "CFBundleShortVersionString": APP_VERSION,
             "CFBundleVersion": APP_VERSION,
-            "LSMinimumSystemVersion": "11.0",
+            "LSMinimumSystemVersion": "14.0",
             "LSUIElement": True,
             "NSHighResolutionCapable": True,
             "NSMicrophoneUsageDescription": (

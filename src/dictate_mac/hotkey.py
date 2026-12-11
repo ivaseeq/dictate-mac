@@ -22,7 +22,8 @@ from __future__ import annotations
 import logging
 import queue
 import threading
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
 
@@ -75,6 +76,7 @@ class HotkeyEvent:
     edge: HotkeyEdge
     flags: int
     keycode: int
+    captured_at: float = field(default_factory=time.monotonic, compare=False)
 
 
 class HotkeyWatcher:
@@ -281,17 +283,6 @@ class HotkeyWatcher:
             keycode = int(CGEventGetIntegerValueField(event_ref, kCGKeyboardEventKeycode))
         except Exception:  # noqa: BLE001
             return
-
-        # Log every keyboard event we receive so the user can diagnose
-        # a "nothing happens on Option" mystery — at DEBUG level this
-        # prints for every keypress system-wide which is verbose but the
-        # only way to see if events are reaching the tap at all.
-        logger.debug(
-            "tap event_type=%s keycode=0x%02x flags=0x%08x",
-            event_type,
-            keycode,
-            flags,
-        )
 
         if keycode == K_VK_ESCAPE:
             # Esc is the recording-cancel key. It fires a regular

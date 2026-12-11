@@ -44,7 +44,7 @@ Context menu (top → bottom)
   ``~/Library/Logs/dictate-mac/`` in Finder. Besides the log it holds
   ``last-recording.wav`` — the last VAD-trimmed buffer sent to the
   ASR backend.
-* ``About`` — clickable; opens https://github.com/vokasug/dictate-mac in the
+* ``About`` — clickable; opens https://github.com/ivaseeq/dictate-mac in the
   default browser.
 * ``Restart`` — clickable; relaunches the ``.app`` bundle.
 * ``Quit`` — clickable; ⌘Q, calls ``rumps.quit_application``.
@@ -117,6 +117,8 @@ from dictate_mac.config import (
     OUTPUT_BACKEND_QUARTZ,
     normalize_endpoint,
 )
+from dictate_mac.focus import FocusTarget
+from dictate_mac.status_panel import StatusPanel
 from dictate_mac.state import DictationMachine, Settings, State
 from dictate_mac.transcriber import (
     GIGAAM_REPO,
@@ -145,7 +147,7 @@ OUTPUT_HEADER = "Text insertion method"
 OUTPUT_LABEL_QUARTZ = "Type keystrokes (for remote desktops)"
 OUTPUT_LABEL_PASTE = "Instant paste (Cmd+V)"
 OUTPUT_LABEL_RESTORE = "Restore clipboard after paste"
-ABOUT_URL = "https://github.com/vokasug/dictate-mac"
+ABOUT_URL = "https://github.com/ivaseeq/dictate-mac"
 
 PERM_LABEL_INPUT_MONITORING = "Input Monitoring"
 PERM_LABEL_MICROPHONE = "Microphone"
@@ -222,7 +224,15 @@ class MenubarApp(rumps.App):
         self.template = False
 
         self._settings = settings
-        self._machine = DictationMachine(settings=settings)
+        self._panel = StatusPanel()
+        self._machine = DictationMachine(
+            settings=settings, on_status=self._panel.notify,
+            capture_target=FocusTarget.capture,
+        )
+        self._copy_result = rumps.MenuItem("Copy last result", callback=self._copy_last_result)
+        self._copy_result._menuitem.setEnabled_(False)
+        self._copy_uninserted = rumps.MenuItem("Copy uninserted text", callback=self._copy_uninserted_result)
+        self._copy_uninserted._menuitem.setEnabled_(False)
         self._worker: Optional[threading.Thread] = None
 
         # ---- status line (disabled) -----------------------------------
@@ -365,6 +375,8 @@ class MenubarApp(rumps.App):
         # ``None`` inserts a separator in rumps menus.
         self.menu = [
             self._status_item,
+            self._copy_result,
+            self._copy_uninserted,
             None,  # separator
             self._model_header,
             self._model_local_item,
@@ -991,6 +1003,20 @@ class MenubarApp(rumps.App):
             logger.warning("rejected settings: %s", exc)
             raise
 
+    def _copy_last_result(self, _sender):
+        self._copy_text(self._machine.last_result)
+
+    def _copy_uninserted_result(self, _sender):
+        self._copy_text(self._machine.uninserted_result)
+
+    @staticmethod
+    def _copy_text(text):
+        from AppKit import NSPasteboard, NSPasteboardTypeString
+        if text:
+            board = NSPasteboard.generalPasteboard()
+            board.clearContents()
+            board.setString_forType_(text, NSPasteboardTypeString)
+
     # -- refresh timers ---------------------------------------------------
 
     @rumps.timer(STATUS_REFRESH_SECONDS)
@@ -1008,6 +1034,8 @@ class MenubarApp(rumps.App):
         except Exception as exc:  # noqa: BLE001
             logger.debug("status refresh: %s", exc)
             state = None
+        self._copy_result._menuitem.setEnabled_(bool(self._machine.last_result))
+        self._copy_uninserted._menuitem.setEnabled_(bool(self._machine.uninserted_result))
         if state is not None:
             if state == State.ERROR and self._machine.warmup_failed:
                 label = "Model download failed — press Right Option to retry"

@@ -36,11 +36,15 @@ from __future__ import annotations
 import asyncio
 import enum
 import logging
+import os
 import queue
 import subprocess
+import tempfile
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -68,7 +72,8 @@ from dictate_mac.transcriber import (
     is_model_cached,
     transcribe as asr_transcribe,
 )
-from dictate_mac.typer import type_text as emit_text
+from dictate_mac.phrases import PhraseTarget, Phrases
+from dictate_mac.typer import FocusChanged, type_text as emit_text
 
 logger = logging.getLogger("dictate_mac.state")
 
@@ -124,7 +129,13 @@ def _save_last_recording(audio: np.ndarray) -> None:
     """
     try:
         LAST_RECORDING_WAV.parent.mkdir(parents=True, exist_ok=True)
-        LAST_RECORDING_WAV.write_bytes(_audio_to_wav_bytes(audio, SAMPLE_RATE))
+        with tempfile.NamedTemporaryFile(dir=LAST_RECORDING_WAV.parent, delete=False) as wav:
+            try:
+                wav.write(_audio_to_wav_bytes(audio, SAMPLE_RATE))
+                wav.close()
+                os.replace(wav.name, LAST_RECORDING_WAV)
+            finally:
+                Path(wav.name).unlink(missing_ok=True)
     except OSError as exc:
         logger.warning("could not save last recording to %s: %s", LAST_RECORDING_WAV, exc)
 
@@ -148,12 +159,27 @@ def _brief_error_text(exc: Exception) -> str:
 class DictationMachine:
     """Top-level orchestrator. Owns the recorder, hotkey watcher, and state."""
 
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        on_status: Callable[[State, str | None], None] | None = None,
+        capture_target: Callable | None = None,
+    ) -> None:
+        self._on_status = on_status
+        self._capture_target = capture_target
+        self._target_future = None
+        self._last_result = ""
+        self._uninserted_result = ""
         self._settings = settings or Settings()
+        self._live_phrases = capture_target is not None and self._settings.model_kind == MODEL_KIND_LOCAL
+        self._phrases = None
+        self._phrase_job = None
+        self._focus_job = None
         # Published state, read by other threads (menu bar timer) under
         # a lock; written only from the asyncio pump via _publish_state.
         self._state_lock = threading.Lock()
         self._state_value: State = State.STARTING
+        self._ready_since = 0.0
 
         self._recorder = Recorder()
         self._hotkey_queue: queue.Queue[HotkeyEvent] = queue.Queue(maxsize=32)
@@ -189,6 +215,16 @@ class DictationMachine:
             return self._state_value
 
     @property
+    def last_result(self) -> str:
+        with self._state_lock:
+            return self._last_result
+
+    @property
+    def uninserted_result(self) -> str:
+        with self._state_lock:
+            return self._uninserted_result.rstrip()
+
+    @property
     def warmup_failed(self) -> bool:
         """True when the last warmup attempt failed and the machine is
         sitting in the retryable ERROR state (Right Option retries)."""
@@ -211,6 +247,7 @@ class DictationMachine:
             await self._publish_state(
                 State.ERROR,
                 f"[hotkey] {exc} (grant Accessibility/Input Monitoring)",
+                "Check hotkey permissions",
             )
         else:
             self._watcher_started = True
@@ -219,7 +256,7 @@ class DictationMachine:
             logger.info(
                 "[hint] if Right Option presses do nothing, grant both "
                 "Accessibility AND Input Monitoring (macOS 14+) to "
-                "com.local.dictate-mac in System Settings → "
+                "com.local.dictate-mac.phrase-insertion in System Settings → "
                 "Privacy & Security"
             )
 
@@ -227,8 +264,11 @@ class DictationMachine:
             while not self._stopping.is_set():
                 await self._pump_once()
         finally:
+            if self._phrases is not None:
+                self._phrase_hold.set()
+                self._phrases = None
             self._watcher.stop()
-            if self.state == State.RECORDING:
+            if self._recorder.is_recording:
                 try:
                     self._recorder.stop()
                 except Exception:  # noqa: BLE001
@@ -322,6 +362,7 @@ class DictationMachine:
                 State.ERROR,
                 f"[warmup] failed: {self._warmup_error} — press Right "
                 "Option to retry (see logs)",
+                "Retry with Right Option",
             )
 
     def _handle_warmup_phase(self, phase: str, detail: str) -> None:
@@ -392,12 +433,13 @@ class DictationMachine:
         if any(ev.flags == -1 for ev in events):
             logger.error(
                 "[hotkey] permission denied — grant Accessibility / "
-                "Input Monitoring to com.local.dictate-mac in System Settings"
+                "Input Monitoring to com.local.dictate-mac.phrase-insertion in System Settings"
             )
             await self._publish_state(
                 State.ERROR,
                 "[hotkey] permission denied (see System Settings → "
                 "Privacy & Security → Accessibility / Input Monitoring)",
+                "Check hotkey permissions",
             )
             self.stop()
             return
@@ -411,6 +453,7 @@ class DictationMachine:
                 "[hotkey] tap thread is gone — daemon cannot receive "
                 "Right Option presses anymore, exiting"
             )
+            await self._publish_state(State.ERROR, "[hotkey] stopped", "Hotkey unavailable")
             self.stop()
             return
 
@@ -420,7 +463,9 @@ class DictationMachine:
         option_presses = [ev for ev in presses if ev.keycode != K_VK_ESCAPE]
         escape_presses = [ev for ev in presses if ev.keycode == K_VK_ESCAPE]
 
-        if self.state == State.READY and option_presses:
+        if self.state == State.READY and any(
+            ev.captured_at >= self._ready_since for ev in option_presses
+        ):
             await self._start_recording()
         elif (
             self.state == State.ERROR
@@ -433,35 +478,70 @@ class DictationMachine:
         elif self.state == State.RECORDING and option_presses:
             await self._stop_and_process()
 
+        if self.state == State.RECORDING and self._phrases is not None:
+            self._phrases.feed(self._recorder.captured_blocks(self._phrases.cursor, 64))
+            self._schedule_phrase()
+            self._check_phrase_focus()
         # Light sleep so we don't spin when no events arrive.
         await asyncio.sleep(0.01)
 
     async def _start_recording(self) -> None:
-        await self._publish_state(State.RECORDING, "[rec] recording started")
+        if self._live_phrases:
+            self._phrases = Phrases()
+            self._phrase_hold = threading.Event()
+            if self._settings.output_backend == "osascript":
+                self._phrase_hold.set()
+            self._phrase_error = False
+            self._sending_phrase = False
+            self._focus_checked_at = 0.0
+            self._hold_shown = False
+        with self._state_lock:
+            self._last_result = ""
+            self._uninserted_result = ""
+        if self._capture_target is not None:
+            # Resolve AX identity concurrently with opening the microphone. A
+            # slow or unresponsive editor must not truncate the first words.
+            self._target_future = asyncio.get_running_loop().run_in_executor(
+                None, self._capture_at_start, time.monotonic()
+            )
         threading.Thread(target=_play, args=(SOUND_START,), daemon=True).start()
         try:
             self._recorder.start()
+            await self._publish_state(State.RECORDING, "[rec] recording started")
         except Exception as exc:  # noqa: BLE001
+            self._phrases = None
             logger.error("[rec] start failed: %s", exc)
-            await self._publish_state(State.READY, "[idle] ready")
+            await self._publish_state(State.READY, "[idle] ready", "Recording failed")
 
     async def _cancel_recording(self) -> None:
         assert self.state == State.RECORDING
+        if self._phrases is not None:
+            self._phrase_hold.set()
+            # Let a keystroke already being posted account for its sent prefix.
+            if self._sending_phrase:
+                await self._phrase_job
+            self._phrases = None
         try:
             self._recorder.stop()
         except Exception as exc:  # noqa: BLE001
             logger.error("[rec] stop failed during cancel: %s", exc)
+            await self._publish_state(State.READY, "[idle] ready", "Recording failed")
+            return
         threading.Thread(target=_play, args=(SOUND_END,), daemon=True).start()
         logger.info("[rec] cancelled via Esc")
-        await self._publish_state(State.READY, "[idle] ready")
+        status = "Cancelled • Copy in menu" if self.uninserted_result else "Cancelled"
+        await self._publish_state(State.READY, "[idle] ready", status)
 
     async def _stop_and_process(self) -> None:
         assert self.state == State.RECORDING
+        if self._phrases is not None:
+            await self._finish_phrases()
+            return
         try:
             audio = self._recorder.stop()
         except Exception as exc:  # noqa: BLE001
             logger.error("[rec] stop failed: %s", exc)
-            await self._publish_state(State.READY, "[idle] ready")
+            await self._publish_state(State.READY, "[idle] ready", "Recording failed")
             return
 
         # Play the completion sound IMMEDIATELY so the user gets
@@ -469,11 +549,16 @@ class DictationMachine:
         # before the 1-3 s VAD + ASR + typing pipeline runs.
         threading.Thread(target=_play, args=(SOUND_END,), daemon=True).start()
 
-        await self._publish_state(State.TRANSCRIBING, "[vad] trimming silence …")
-        trimmed = trim_silence(audio)
+        await self._publish_state(State.TRANSCRIBING, "[vad] trimming silence …", "Checking for speech…")
+        try:
+            trimmed = trim_silence(audio)
+        except Exception:
+            logger.exception("[vad] could not process recording")
+            await self._publish_state(State.READY, "[idle] ready", "Audio processing failed")
+            return
         if trimmed.size == 0:
             logger.info("[vad] no speech — typing nothing")
-            await self._publish_state(State.READY, "[idle] ready")
+            await self._publish_state(State.READY, "[idle] ready", "No speech detected")
             return
 
         _save_last_recording(trimmed)
@@ -509,42 +594,172 @@ class DictationMachine:
                 exc,
             )
             marker = f"[dictate: {_brief_error_text(exc)}] "
-            await self._publish_state(State.TYPING, "[type] error marker …")
+            await self._publish_state(State.TYPING, "[type] error marker …", "Sending error message…")
             try:
-                await asyncio.to_thread(
-                    emit_text,
-                    marker,
-                    self._settings.output_backend,
-                    self._settings.per_char_delay_ms,
-                    self._settings.paste_restore_clipboard,
-                )
+                await self._emit(marker)
             except Exception as type_exc:  # noqa: BLE001
                 logger.error("[type] error marker failed: %s", type_exc)
-            await self._publish_state(State.READY, "[idle] ready")
+            await self._publish_state(State.READY, "[idle] ready", "Recognition failed")
+            return
+        except Exception:
+            logger.exception("[asr] recognition failed")
+            await self._publish_state(State.READY, "[idle] ready", "Recognition failed")
             return
         dt = time.perf_counter() - t0
         if not text:
             logger.info("[asr] empty result — typing nothing (took %.2fs)", dt)
-            await self._publish_state(State.READY, "[idle] ready")
+            await self._publish_state(State.READY, "[idle] ready", "No text recognized")
             return
 
         # Append a trailing space so the next dictation doesn't get
         # glued to this one. Whisper emits punctuation but no trailing
         # whitespace; editors don't auto-insert a separator either.
+        with self._state_lock:
+            self._last_result = text
         text_with_sep = text + " "
 
         await self._publish_state(State.TYPING, f"[type] {len(text)} chars + sep …")
-        await asyncio.to_thread(
-            emit_text,
-            text_with_sep,
-            self._settings.output_backend,
-            self._settings.per_char_delay_ms,
-            self._settings.paste_restore_clipboard,
-        )
-        await self._publish_state(State.READY, "[idle] ready")
+        try:
+            await self._emit(text_with_sep)
+        except FocusChanged:
+            await self._publish_state(State.READY, "[idle] output held", "Use menu → Copy last result")
+            return
+        except Exception:
+            logger.exception("[type] insertion failed")
+            message = "Insertion failed — copy in menu" if self._capture_target else "Insertion failed"
+            await self._publish_state(State.READY, "[idle] ready", message)
+            return
+        await self._publish_state(State.READY, "[idle] ready", "Done")
 
-    async def _publish_state(self, new_state: State, message: str) -> None:
+    def _schedule_phrase(self):
+        if self._phrases.pending and (self._phrase_job is None or self._phrase_job.done()):
+            self._phrase_job = asyncio.create_task(self._process_phrase(
+                self._phrases, self._phrases.pending.popleft(), self._target_future, self._phrase_hold,
+            ))
+
+    def _check_phrase_focus(self):
+        now = time.monotonic()
+        if self._phrase_hold.is_set():
+            if not self._hold_shown:
+                self._hold_shown = True
+                if self._on_status:
+                    self._on_status(State.RECORDING, "Recording • Copy in menu")
+        elif (now - self._focus_checked_at >= 0.1
+              and self._target_future.done()
+              and (self._focus_job is None or self._focus_job.done())):
+            self._focus_checked_at = now
+            target = PhraseTarget(self._target_future.result(), self._phrase_hold)
+            self._focus_job = asyncio.create_task(self._observe_focus(target))
+
+    async def _observe_focus(self, target):
+        try:
+            await asyncio.to_thread(target.is_current)
+        except Exception:
+            target.held.set()
+            logger.warning("could not verify dictation recipient", exc_info=True)
+
+    async def _process_phrase(self, session, blocks, target_future, hold):
+        try:
+            text = (await asyncio.to_thread(
+                asr_transcribe, np.concatenate(blocks), self._settings.language,
+            )).strip()
+        except Exception:
+            if session is self._phrases:
+                self._phrase_error = True
+                hold.set()
+                logger.exception("could not recognize dictation phrase")
+            return
+        if not text or session is not self._phrases:
+            return
+        payload = text + " "
+        sent = 0
+        if not hold.is_set():
+            target = PhraseTarget(await target_future, hold)
+            if session is not self._phrases:
+                return
+            self._sending_phrase = True
+            try:
+                await asyncio.to_thread(
+                    emit_text, payload, self._settings.output_backend,
+                    self._settings.per_char_delay_ms, self._settings.paste_restore_clipboard,
+                    target=target,
+                )
+                sent = len(payload)
+            except FocusChanged as exc:
+                sent = exc.sent_chars
+                hold.set()
+            except Exception:
+                hold.set()
+                logger.exception("could not insert dictation phrase")
+            finally:
+                self._sending_phrase = False
+        if session is not self._phrases:
+            return
+        with self._state_lock:
+            self._last_result = f"{self._last_result} {text}".lstrip()
+            self._uninserted_result += payload[sent:]
+
+    async def _finish_phrases(self):
+        try:
+            blocks = self._recorder.stop_blocks()
+        except Exception:
+            self._phrase_hold.set()
+            self._phrases = None
+            logger.exception("could not stop phrase recording")
+            await self._publish_state(State.READY, "[idle] ready", "Recording failed")
+            return
+        threading.Thread(target=_play, args=(SOUND_END,), daemon=True).start()
+        self._phrases.feed(blocks[self._phrases.cursor:])
+        self._phrases.finish()
+        await self._publish_state(State.TRANSCRIBING, "[asr] finishing dictation …")
+        while self._phrases.pending or (self._phrase_job and not self._phrase_job.done()):
+            self._schedule_phrase()
+            await self._phrase_job
+        if blocks and (self.last_result or self._phrase_error):
+            await asyncio.to_thread(self._save_phrase_recording, blocks)
+        self._phrases = None
+        if self._phrase_error:
+            status = "Recognition failed • Check last recording"
+        elif self.uninserted_result:
+            status = "Use menu → Copy uninserted text"
+        else:
+            status = "Done" if self.last_result else "No text recognized"
+        await self._publish_state(State.READY, "[idle] ready", status)
+
+    @staticmethod
+    def _save_phrase_recording(blocks):
+        _save_last_recording(np.concatenate(blocks))
+
+    def _capture_at_start(self, requested_at):
+        # A saturated executor could start the query in an unrelated window.
+        if time.monotonic() - requested_at > 0.1:
+            return None
+        try:
+            return self._capture_target()
+        except Exception:
+            logger.warning("could not identify input field", exc_info=True)
+            return None
+
+    async def _emit(self, text: str) -> None:
+        guarded = {}
+        if self._capture_target is not None:
+            target = await self._target_future if self._target_future is not None else None
+            if target is None:
+                raise FocusChanged
+            guarded["target"] = target
+        await asyncio.to_thread(
+            emit_text, text, self._settings.output_backend,
+            self._settings.per_char_delay_ms, self._settings.paste_restore_clipboard, **guarded,
+        )
+
+    async def _publish_state(
+        self, new_state: State, message: str, status: str | None = None
+    ) -> None:
         """Set the published state and log the transition."""
         with self._state_lock:
+            if new_state == State.READY:
+                self._ready_since = time.monotonic()
             self._state_value = new_state
         logger.info(message)
+        if self._on_status is not None:
+            self._on_status(new_state, status)

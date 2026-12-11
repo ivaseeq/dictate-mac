@@ -60,6 +60,11 @@ class Recorder:
             if self._recording:
                 self._chunks.append(indata.copy().reshape(-1))
 
+    def captured_blocks(self, cursor: int, limit: int):
+        """Borrow a consecutive batch without copying PCM or dropping blocks."""
+        with self._lock:
+            return tuple(self._chunks[cursor:cursor + limit])
+
     def _open_stream(self) -> sd.InputStream:
         stream = sd.InputStream(
             samplerate=SAMPLE_RATE,
@@ -108,27 +113,26 @@ class Recorder:
         self._recording = True
 
     def stop(self) -> np.ndarray:
+        blocks = self.stop_blocks()
+        audio = np.concatenate(blocks) if blocks else np.zeros(0, dtype=np.float32)
+        logger.info("recording stopped — %d samples (%.2fs)", audio.size, audio.size / SAMPLE_RATE)
+        return audio
+
+    def stop_blocks(self) -> list[np.ndarray]:
         if not self._recording:
             raise RuntimeError("Recorder not started")
         assert self._stream is not None
-        self._stream.stop()
-        self._stream.close()
-        self._stream = None
-        self._recording = False
+        try:
+            self._stream.stop()
+        finally:
+            self._recording = False
+            try:
+                self._stream.close()
+            finally:
+                self._stream = None
         with self._lock:
-            if not self._chunks:
-                audio = np.zeros(0, dtype=np.float32)
-            else:
-                audio = np.concatenate(self._chunks).astype(np.float32)
-            self._chunks.clear()
-        duration = audio.size / SAMPLE_RATE
-        logger.info(
-            "recording stopped — %d samples (%.2fs, peak=%.3f)",
-            audio.size,
-            duration,
-            float(np.abs(audio).max()) if audio.size else 0.0,
-        )
-        return audio
+            blocks, self._chunks = self._chunks, []
+        return blocks
 
 
 # ---------------------------------------------------------------------------
