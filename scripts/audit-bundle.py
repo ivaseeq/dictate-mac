@@ -8,6 +8,14 @@ from types import CodeType
 from zipfile import ZipFile
 
 
+BUILD_ROOTS = [Path.cwd()]
+if os.environ.get("GITHUB_ACTIONS") == "true":
+    # Wheel binaries can contain their own public /Users/runner debug paths.
+    BUILD_ROOTS.append(Path(os.environ["RUNNER_TEMP"]))
+else:
+    BUILD_ROOTS.append(Path.home())
+
+
 def portable_code(code):
     filename = code.co_filename
     if filename.startswith(("/", "\\")):
@@ -24,8 +32,7 @@ def audit(name, data):
     path = Path(name)
     if path.name in {".env", "config.json", "last-recording.wav"} or path.suffix in {".wav", ".aiff", ".log", ".safetensors"}:
         raise SystemExit(f"Unexpected release content: {name}")
-    # Exact checkout and home prefixes identify data from this build host.
-    for root in (Path.cwd(), Path.home()):
+    for root in BUILD_ROOTS:
         if os.fsencode(root) + b"/" in data:
             raise SystemExit(f"Build host path found in {name}")
     return data
