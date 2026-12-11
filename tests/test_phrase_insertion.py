@@ -52,8 +52,10 @@ class RecordingTests(unittest.IsolatedAsyncioTestCase):
         self.target.can_insert.return_value = True
         self.machine = state.DictationMachine(capture_target=lambda: self.target)
         self.machine._recorder = Recorder()
-        self.machine._recorder._open_stream = Mock()
-        for name in ("_play", "_save_last_recording"):
+        stream = patch("dictate_mac.audio.sd.InputStream")
+        stream.start()
+        self.addCleanup(stream.stop)
+        for name in ("_play_start_sound", "_play", "_save_last_recording"):
             patcher = patch.object(state, name)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -79,6 +81,7 @@ class RecordingTests(unittest.IsolatedAsyncioTestCase):
             self.feed(VOICE, QUIET, QUIET)
             await self.machine._pump_once()
             self.assertTrue(await asyncio.to_thread(started.wait, 1))
+            emit.assert_not_called()
             self.feed(VOICE * 2, QUIET, QUIET, VOICE * 3, QUIET, QUIET, VOICE * 4)
             await self.machine._pump_once()
             self.assertEqual(decoder.call_count, 1)

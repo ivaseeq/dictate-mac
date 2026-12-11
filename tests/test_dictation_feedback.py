@@ -1,19 +1,69 @@
 """Lightweight macOS regression checks. No model, microphone or global input."""
 
+import io
 import tempfile
 from pathlib import Path
 import unittest
+import wave
 from unittest.mock import AsyncMock, Mock, patch
 
 import AppKit
 import numpy as np
 
-from dictate_mac import state, typer
+from dictate_mac import audio, config, state, typer
 from dictate_mac.hotkey import HotkeyEdge, HotkeyEvent, K_VK_RIGHT_OPTION
+from dictate_mac.phrases import Phrases
 from dictate_mac.state import State
 
 
 class FeedbackTests(unittest.IsolatedAsyncioTestCase):
+    async def test_option_opens_capture_before_optional_cue_and_preserves_first_word(self):
+        import Quartz
+
+        for enabled, word in ((True, "you"), (False, "U"), (False, "Юля")):
+            with self.subTest(enabled=enabled, word=word):
+                machine = state.DictationMachine(state.Settings(start_sound=enabled))
+                await machine._publish_state(State.READY, "fixture")
+                first = np.linspace(-0.2, 0.2, audio.BLOCK_SIZE, dtype=np.float32)
+                stream = Mock()
+                stream.start.side_effect = lambda: machine._recorder._callback(
+                    first[:, None], len(first), None, None
+                )
+                event = Quartz.CGEventCreateKeyboardEvent(None, K_VK_RIGHT_OPTION, True)
+                Quartz.CGEventSetType(event, Quartz.kCGEventFlagsChanged)
+                Quartz.CGEventSetFlags(event, Quartz.kCGEventFlagMaskAlternate)
+                machine._watcher._handle_event(Quartz.kCGEventFlagsChanged, event)
+                with (
+                    patch.object(audio.sd, "InputStream", return_value=stream),
+                    patch.object(state, "_play_start_sound") as cue,
+                    patch.object(state, "_play"),
+                    patch.object(state, "_save_last_recording"),
+                    patch.object(state, "trim_silence", side_effect=lambda pcm: pcm),
+                    patch.object(state, "asr_transcribe", return_value=word) as asr,
+                    patch.object(state, "emit_text") as emit,
+                ):
+                    await machine._pump_once()
+                    self.assertEqual(machine.state, State.RECORDING)
+                    if enabled:
+                        cue.assert_called_once_with()
+                    else:
+                        cue.assert_not_called()
+                    asr.assert_not_called()
+                    emit.assert_not_called()
+                    await machine._stop_and_process()
+                    np.testing.assert_array_equal(asr.call_args.args[0], first)
+                    self.assertEqual(emit.call_args.args[0], word + " ")
+
+    async def test_input_start_failure_does_not_play_or_leave_capture_active(self):
+        machine = state.DictationMachine()
+        with patch.object(audio.sd, "InputStream") as stream, patch.object(state, "_play_start_sound") as cue:
+            stream.return_value.start.side_effect = RuntimeError("fixture")
+            await machine._start_recording()
+            cue.assert_not_called()
+            stream.return_value.close.assert_called_once()
+        self.assertEqual(machine.state, State.READY)
+        self.assertFalse(machine._recorder.is_recording)
+
     async def test_outcomes_and_busy_hotkey(self):
         for branch, outcome in (
             ("success", "Done"), ("cancel", "Cancelled"), ("silence", "No speech detected"),
@@ -39,7 +89,8 @@ class FeedbackTests(unittest.IsolatedAsyncioTestCase):
                     return "" if branch == "empty" else "тест"
 
                 with (
-                    patch.object(state, "_play"), patch.object(state, "_save_last_recording"),
+                    patch.object(state, "_play_start_sound"), patch.object(state, "_play"),
+                    patch.object(state, "_save_last_recording"),
                     patch.object(state, "trim_silence", return_value=audio[:0] if branch == "silence" else audio,
                                  side_effect=ValueError() if branch == "vad" else None),
                     patch.object(state, "asr_transcribe", side_effect=recognize),
@@ -76,6 +127,34 @@ class FeedbackTests(unittest.IsolatedAsyncioTestCase):
 
 
 class StorageTests(unittest.TestCase):
+    def test_existing_settings_default_to_quiet_cue_and_menu_can_disable_it(self):
+        from dictate_mac.menubar import MenubarApp
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            config, "config_path", return_value=Path(tmp) / "config.json",
+        ) as path:
+            path().write_text('{"language":"ru"}')
+            self.assertTrue(config.load().start_sound)
+            settings = state.Settings(language="ru")
+            app = object.__new__(MenubarApp)
+            app._settings = settings
+            sender = Mock()
+            app._toggle_start_sound(sender)
+            self.assertFalse(sender.state)
+            self.assertEqual(config.load(), config.PersistedSettings(language="ru", start_sound=False))
+
+    def test_start_tone_alone_does_not_open_a_live_phrase(self):
+        with wave.open(io.BytesIO(state._start_sound_wav()), "rb") as wav:
+            self.assertEqual((wav.getframerate(), wav.getnchannels(), wav.getsampwidth()),
+                             (audio.SAMPLE_RATE, 1, 2))
+            tone = np.frombuffer(wav.readframes(wav.getnframes()), "<i2") / 32768
+        self.assertGreater(np.max(np.abs(tone)), 0)
+        self.assertLess(len(tone), audio.BLOCK_SIZE)
+        phrases = Phrases()
+        phrases.feed([np.pad(tone, (0, audio.BLOCK_SIZE - len(tone)))])
+        phrases.finish()
+        self.assertFalse(phrases.pending)
+
     def test_replaces_existing_wav_privately(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "last.wav"

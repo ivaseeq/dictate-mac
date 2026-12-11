@@ -44,6 +44,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Optional
 
@@ -77,7 +78,6 @@ from dictate_mac.typer import FocusChanged, type_text as emit_text
 
 logger = logging.getLogger("dictate_mac.state")
 
-SOUND_START = "/System/Library/Sounds/Ping.aiff"
 SOUND_END = "/System/Library/Sounds/Pop.aiff"
 
 
@@ -103,13 +103,24 @@ class Settings:
     api_key: str = ""
     api_model_id: str = ""
     api_timeout: float = DEFAULT_API_TIMEOUT
+    start_sound: bool = True
 
 
-def _play(sound_path: str) -> None:
+@cache
+def _start_sound_wav() -> bytes:
+    """Generate a 140 ms, 330 Hz cue with a smooth attack and release."""
+    frames = np.arange(round(0.140 * SAMPLE_RATE))
+    envelope = np.sin(np.pi * frames / (len(frames) - 1)) ** 2
+    pcm = 0.009 * envelope * np.sin(2 * np.pi * 330 * frames / SAMPLE_RATE)
+    return _audio_to_wav_bytes(pcm, SAMPLE_RATE)
+
+
+def _play(sound_path: str, *, stdin=None) -> None:
     """Best-effort system sound playback via afplay."""
     try:
         subprocess.Popen(
             ["afplay", sound_path],
+            stdin=stdin,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -117,6 +128,18 @@ def _play(sound_path: str) -> None:
         logger.debug("afplay not available; skipping sound %s", sound_path)
     except Exception as exc:  # noqa: BLE001
         logger.debug("afplay %s failed: %s", sound_path, exc)
+
+
+def _play_start_sound() -> None:
+    # afplay needs seekable input. It inherits the open file descriptor and
+    # can finish playback after the parent closes its anonymous temporary file.
+    try:
+        with tempfile.TemporaryFile() as cue:
+            cue.write(_start_sound_wav())
+            cue.seek(0)
+            _play("/dev/stdin", stdin=cue)
+    except OSError as exc:
+        logger.debug("could not prepare start sound: %s", exc)
 
 
 def _save_last_recording(audio: np.ndarray) -> None:
@@ -504,14 +527,16 @@ class DictationMachine:
             self._target_future = asyncio.get_running_loop().run_in_executor(
                 None, self._capture_at_start, time.monotonic()
             )
-        threading.Thread(target=_play, args=(SOUND_START,), daemon=True).start()
         try:
             self._recorder.start()
-            await self._publish_state(State.RECORDING, "[rec] recording started")
         except Exception as exc:  # noqa: BLE001
             self._phrases = None
             logger.error("[rec] start failed: %s", exc)
             await self._publish_state(State.READY, "[idle] ready", "Recording failed")
+            return
+        await self._publish_state(State.RECORDING, "[rec] recording started")
+        if self._settings.start_sound:
+            _play_start_sound()
 
     async def _cancel_recording(self) -> None:
         assert self.state == State.RECORDING

@@ -232,7 +232,7 @@ settings while testing, restore your backup of
 
 | Action                       | What happens                                       |
 | ---------------------------- | -------------------------------------------------- |
-| **Press Right Option**       | Recording starts (you'll hear a short Ping sound)  |
+| **Press Right Option**       | Recording starts with a quiet tone                 |
 | Speak                        | Your voice is captured                             |
 | **Press Right Option again** | Recording stops; the remaining Local Whisper audio is recognized and inserted   |
 | **Press Esc while recording**| Recording stops; text already inserted stays in the editor |
@@ -241,10 +241,9 @@ settings while testing, restore your backup of
 - **Use the right Option key specifically** — not the left one. If
   Cmd / Ctrl / Shift is held at the same time, the press is ignored
   so system shortcuts aren't broken.
-- **Audio feedback** — Recording start plays *Ping*, recording stop
-  plays *Pop* (instant, before VAD/ASR/typing). Cancelling with Esc
-  also plays *Pop*. Mute in macOS Sound
-  settings if you don't want them.
+- **Audio feedback** — A soft tone sounds when the microphone is ready.
+  For a silent start, uncheck **Play start sound** in the app menu. This
+  takes effect on the next recording. Stopping or cancelling plays *Pop*.
 - **Spacing** — dictate-mac appends a single space after every
   recognised phrase so the next dictation doesn't run into the
   previous one. Press Backspace after the text if you don't want a

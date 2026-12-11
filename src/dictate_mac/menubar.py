@@ -233,6 +233,8 @@ class MenubarApp(rumps.App):
         self._copy_result._menuitem.setEnabled_(False)
         self._copy_uninserted = rumps.MenuItem("Copy uninserted text", callback=self._copy_uninserted_result)
         self._copy_uninserted._menuitem.setEnabled_(False)
+        self._start_sound_item = rumps.MenuItem("Play start sound", callback=self._toggle_start_sound)
+        self._start_sound_item.state = settings.start_sound
         self._worker: Optional[threading.Thread] = None
 
         # ---- status line (disabled) -----------------------------------
@@ -377,6 +379,7 @@ class MenubarApp(rumps.App):
             self._status_item,
             self._copy_result,
             self._copy_uninserted,
+            self._start_sound_item,
             None,  # separator
             self._model_header,
             self._model_local_item,
@@ -995,6 +998,7 @@ class MenubarApp(rumps.App):
                 api_model_id=self._settings.api_model_id,
                 output_backend=self._settings.output_backend,
                 paste_restore_clipboard=self._settings.paste_restore_clipboard,
+                start_sound=self._settings.start_sound,
             )
             )
         except OSError as exc:
@@ -1002,6 +1006,14 @@ class MenubarApp(rumps.App):
         except ValueError as exc:
             logger.warning("rejected settings: %s", exc)
             raise
+
+    def _toggle_start_sound(self, sender):
+        self._settings.start_sound = not self._settings.start_sound
+        try:
+            self._persist_settings()
+        except ValueError:
+            self._settings.start_sound = not self._settings.start_sound
+        sender.state = self._settings.start_sound
 
     def _copy_last_result(self, _sender):
         self._copy_text(self._machine.last_result)

@@ -73,7 +73,20 @@ class Recorder:
             blocksize=BLOCK_SIZE,
             callback=self._callback,
         )
-        stream.start()
+        # PortAudio can deliver the first samples before start() returns.
+        with self._lock:
+            self._chunks.clear()
+            self._recording = True
+        try:
+            stream.start()
+        except BaseException:
+            with self._lock:
+                self._recording = False
+            try:
+                stream.close()
+            except Exception:
+                logger.debug("could not close failed input stream", exc_info=True)
+            raise
         return stream
 
     def start(self) -> None:
@@ -85,8 +98,6 @@ class Recorder:
             CHANNELS,
             BLOCK_SIZE,
         )
-        with self._lock:
-            self._chunks.clear()
         try:
             self._stream = self._open_stream()
         except sd.PortAudioError as exc:
@@ -110,7 +121,6 @@ class Recorder:
             sd._terminate()
             sd._initialize()
             self._stream = self._open_stream()
-        self._recording = True
 
     def stop(self) -> np.ndarray:
         blocks = self.stop_blocks()
