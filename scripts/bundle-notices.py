@@ -1,4 +1,5 @@
 """Preserve wheel notices and the pinned upstream runtime notices in the bundle."""
+from ctypes import CDLL, c_char_p
 from hashlib import sha256
 from importlib.metadata import distributions
 import json
@@ -21,6 +22,9 @@ out.mkdir()
 shutil.copyfile("LICENSE", out / "DictateMac-MIT.txt")
 locked = {p["name"]: p for p in tomllib.loads(lock.read_text())["package"]}
 inventory = []
+required = {"certifi", "mlx", "mlx-metal", "mlx-whisper", "numpy", "onnx-asr",
+            "onnxruntime", "pyobjc-core", "rumps", "silero-vad", "sounddevice"}
+seen = set()
 for dist in sorted(distributions(), key=lambda dist: dist.metadata["Name"].lower()):
     name = re.sub(r"[-_.]+", "-", dist.metadata["Name"]).lower()
     if name not in locked or name == "dictate-mac":
@@ -52,10 +56,11 @@ for dist in sorted(distributions(), key=lambda dist: dist.metadata["Name"].lower
         folder.mkdir(exist_ok=True)
         (folder / "corresponding-source.tar.gz").write_bytes(certifi_source)
         (folder / "SOURCE.txt").write_text("MPL-2.0 corresponding source for bundled certifi\n" + source["url"] + "\n")
-    required = {"certifi", "mlx", "mlx-metal", "mlx-whisper", "numpy", "onnx-asr",
-                "onnxruntime", "pyobjc-core", "rumps", "silero-vad", "sounddevice"}
-    if name in required and not files:
-        raise SystemExit(f"No packaged notice found for {name} {dist.version}")
+    if files:
+        seen.add(name)
+missing = required - seen
+if missing:
+    raise SystemExit("Missing required notices: " + ", ".join(sorted(missing)))
 
 runtime = out / f"CPython-{sys.version.split()[0]}"
 runtime.mkdir()
@@ -70,8 +75,10 @@ for component in ("bzip2", "expat", "libedit", "libffi", "liblzma", "mpdecimal",
     filename = f"LICENSE.{component}.txt"
     (runtime / filename).write_bytes(fetch(base + filename))
 (runtime / "SOURCE.txt").write_text(f"Python standalone build: https://github.com/astral-sh/python-build-standalone/releases/tag/{build}\n")
-import sounddevice
-portaudio_version = sounddevice.get_portaudio_version()[1]
+portaudio_lib, = (app / "Contents").rglob("libportaudio.dylib")
+get_version = CDLL(str(portaudio_lib.resolve())).Pa_GetVersionText
+get_version.restype = c_char_p
+portaudio_version = get_version().decode()
 match = re.search(r"PortAudio V(\d+\.\d+\.\d+)", portaudio_version)
 if not match:
     raise SystemExit("Unrecognized bundled PortAudio version")

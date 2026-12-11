@@ -87,16 +87,25 @@ Command Line Tools (`xcode-select --install`).
 
 ## Install
 
-The [v0.12.0 source release](https://github.com/ivaseeq/dictate-mac/releases/tag/v0.12.0)
-includes a source archive and SHA-256 checksum. Download both
-`DictateMac-v0.12.0-source.zip` and `DictateMac-v0.12.0-source.zip.sha256`
-to the same directory and verify the download:
+### Install or update with mise
+
+The [latest GitHub release](https://github.com/ivaseeq/dictate-mac/releases/latest)
+provides an Apple Silicon app ZIP for macOS 15 or newer and its SHA-256 checksum.
 
 ```bash
-shasum -a 256 -c DictateMac-v0.12.0-source.zip.sha256
+mise use --global github:ivaseeq/dictate-mac@latest
+mise upgrade github:ivaseeq/dictate-mac
 ```
 
-Unpack the ZIP and [build the app](#build-the-app-from-source) or
+The archive contains **DictateMac Phrase Insertion.app**. App sync tools
+that link mise installs into Applications should use that name. If mise
+extracts the bundle as a flat directory, its `CFBundleName` still identifies
+the fork's app. Keep the upstream app under its separate name and run only
+one copy at a time. You can also download the release ZIP directly, verify
+it with the matching `.sha256` file, then extract it and move the app into
+`/Applications`.
+
+For local development [build the app](#build-the-app-from-source) or
 [run the source directly](#run-from-source).
 
 Quit any running version of DictateMac first so that only one instance
@@ -172,7 +181,7 @@ If you want the development loop — instant edits to source with no
 rebuild cycle, or a CLI daemon over SSH — install from source:
 
 ```bash
-git clone --branch v0.12.0 https://github.com/ivaseeq/dictate-mac.git
+git clone https://github.com/ivaseeq/dictate-mac.git
 cd dictate-mac
 uv sync --locked --python 3.13
 uv run --locked dictate-mac --help
