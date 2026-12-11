@@ -3,7 +3,7 @@ name: macOS arm64 release build
 on:
   workflow_dispatch:
   push:
-    branches: [OP/binary-release-26-fallback]
+    branches: ["OP/release-*"]
     tags: ["v*"]
 
 permissions:

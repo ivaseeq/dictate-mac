@@ -29,3 +29,7 @@ test "$("$verified/Contents/MacOS/DictateMac" --version)" = "dictate-mac $versio
 test "$(lipo -archs "$verified/Contents/MacOS/DictateMac")" = arm64
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$verified/Contents/Info.plist")" = com.local.dictate-mac.phrase-insertion
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleName' "$verified/Contents/Info.plist")" = "DictateMac Phrase Insertion"
+resources="$verified/Contents/Resources"
+PYTHONHOME="$resources" \
+PYTHONPATH="$resources/lib/python3.13:$resources/lib/python313.zip:$resources/lib/python3.13/lib-dynload:$resources/lib" \
+    "$verified/Contents/MacOS/python" -B scripts/check-start-tone.py "$verified"

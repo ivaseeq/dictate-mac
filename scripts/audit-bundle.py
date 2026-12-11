@@ -44,7 +44,9 @@ def portable_pyc(name, data):
 
 def audit(name, data):
     path = Path(name)
-    if path.name in {".env", "config.json", "last-recording.wav"} or path.suffix in {".wav", ".aiff", ".log", ".safetensors"}:
+    if path.name in {".env", "config.json", "last-recording.wav"} or path.suffix.lower() in {
+        ".wav", ".aiff", ".aif", ".m4a", ".mp3", ".flac", ".ogg", ".log", ".safetensors",
+    }:
         raise SystemExit(f"Unexpected release content: {name}")
     for root in BUILD_ROOTS:
         if os.fsencode(root) + b"/" in data:
