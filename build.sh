@@ -4,7 +4,7 @@
 # Pipeline:
 #   1. Make sure py2app is installed in the active venv.
 #   2. Generate the icon (assets/iconset/*) as a waveform glyph.
-#   3. Run setup.py py2app — produces dist/DictateMac.app. setup.py
+#   3. Run setup.py py2app — produces dist/DictateMac Phrase Insertion.app. setup.py
 #      then runs the full post-build pipeline:
 #        - pre-patch the source venv with the assets/_bundling stubs
 #          (restored afterwards even on failure)
@@ -66,7 +66,7 @@ echo "== build.sh: running py2app.build_app"
 rm -rf build dist
 "$VENV_PY" setup.py py2app
 
-APP="dist/DictateMac.app"
+APP="dist/DictateMac Phrase Insertion.app"
 if [ ! -d "$APP" ]; then
     echo "== build.sh: ERROR — $APP not produced" >&2
     exit 1
@@ -74,5 +74,5 @@ fi
 
 echo
 echo "Built $APP"
-echo "Run with: open $APP"
+echo "Run with: open \"$APP\""
 echo "Logs at (when launched from Finder): ~/Library/Logs/dictate-mac/dictate-mac.log"

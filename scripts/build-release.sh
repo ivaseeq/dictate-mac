@@ -9,7 +9,6 @@ if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
 fi
 ./build.sh
 app="dist/DictateMac Phrase Insertion.app"
-mv dist/DictateMac.app "$app"
 macos_major=$(sw_vers -productVersion | cut -d. -f1)
 /usr/libexec/PlistBuddy -c "Set LSMinimumSystemVersion $macos_major.0" "$app/Contents/Info.plist"
 .venv/bin/python scripts/bundle-notices.py "$app" uv.lock

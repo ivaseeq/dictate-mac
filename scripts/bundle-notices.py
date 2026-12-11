@@ -22,7 +22,7 @@ out.mkdir()
 shutil.copyfile("LICENSE", out / "DictateMac-MIT.txt")
 locked = {p["name"]: p for p in tomllib.loads(lock.read_text())["package"]}
 inventory = []
-required = {"certifi", "mlx", "mlx-metal", "mlx-whisper", "numpy", "onnx-asr",
+required = {"certifi", "gigaam-multilingual-mlx", "mlx", "mlx-metal", "mlx-whisper", "numpy", "onnx-asr",
             "onnxruntime", "pyobjc-core", "rumps", "silero-vad", "sounddevice"}
 seen = set()
 for dist in sorted(distributions(), key=lambda dist: dist.metadata["Name"].lower()):
@@ -44,6 +44,17 @@ for dist in sorted(distributions(), key=lambda dist: dist.metadata["Name"].lower
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(original, target)
             files.append(str(path))
+    if name == "mlx-whisper" and dist.version == "0.4.3" and not files:
+        # The 0.4.3 wheel omits the MIT notice from its source tree.
+        ref = "c1af8c46bd4c4704cff1561736a634cee38efc6c"
+        url = f"https://raw.githubusercontent.com/ml-explore/mlx-examples/{ref}/LICENSE"
+        notice = fetch(url)
+        if sha256(notice).hexdigest() != "ccfab7ccb2ea306f71531c8ca77bb55507606cd90768b1e32b8b52ab5b48cf01":
+            raise SystemExit("mlx-whisper upstream license checksum mismatch")
+        folder.mkdir(exist_ok=True)
+        (folder / "LICENSE").write_bytes(notice)
+        (folder / "SOURCE.txt").write_text(f"https://github.com/ml-explore/mlx-examples/tree/{ref}/whisper\n")
+        files.append("LICENSE")
     license_expression = dist.metadata.get("License-Expression") or dist.metadata.get("License")
     inventory.append({"distribution": name, "version": dist.version,
                       "license": license_expression or "See upstream distribution",

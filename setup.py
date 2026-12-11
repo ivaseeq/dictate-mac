@@ -1,6 +1,6 @@
 """py2app setup script for dictate-mac.
 
-Builds ``dist/DictateMac.app`` — a macOS bundle that contains every
+Builds ``dist/DictateMac Phrase Insertion.app`` — a macOS bundle that contains every
 Python dependency (mlx + mlx_whisper, onnx-asr, silero_vad with its model,
 sounddevice, rumps, pyobjc frameworks) and starts ``dictate_mac.cli:main``
 as the entry point. ASR weights are NOT bundled; they download from
@@ -1216,6 +1216,9 @@ def _strip_bundle_junk(app_dist: Path) -> None:
             print(f"    ... and {len(removed_disk) - 10} more")
 
 
+APP_NAME = "DictateMac Phrase Insertion"
+
+
 def main() -> None:
     if not ICNS_FILE.exists():
         sys.stderr.write(
@@ -1233,8 +1236,8 @@ def main() -> None:
         "argv_emulation": False,
         "iconfile": str(ICNS_FILE),
         "plist": {
-            "CFBundleName": "DictateMac Phrase Insertion",
-            "CFBundleDisplayName": "DictateMac Phrase Insertion",
+            "CFBundleName": APP_NAME,
+            "CFBundleDisplayName": APP_NAME,
             "CFBundleIdentifier": "com.local.dictate-mac.phrase-insertion",
             "CFBundleShortVersionString": APP_VERSION,
             "CFBundleVersion": APP_VERSION,
@@ -1343,7 +1346,7 @@ def main() -> None:
     # dlopen() can find them. Done outside setup() because setup() only
     # returns after the ``run()`` finishes, and we want this on the
     # same code path that the user invokes.
-    app_dist = PROJECT_ROOT / "dist" / "DictateMac.app"
+    app_dist = PROJECT_ROOT / "dist" / f"{APP_NAME}.app"
     if app_dist.exists():
         _extract_native_runtime_libs(app_dist)
         _install_silero_vad_stub(app_dist)

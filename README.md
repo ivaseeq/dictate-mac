@@ -110,7 +110,7 @@ For local development [build the app](#build-the-app-from-source) or
 
 Quit any running version of DictateMac first so that only one instance
 handles Right Option. Keep your earlier app in its existing location if
-you may want to roll back. After building, open `dist/DictateMac.app`.
+you may want to roll back. After building, open `dist/DictateMac Phrase Insertion.app`.
 If Gatekeeper blocks a build you made and verified locally, macOS provides
 **Open Anyway** under **System Settings → Privacy & Security**.
 
@@ -212,9 +212,9 @@ release archive, run:
 ```bash
 uv sync --locked --python 3.13
 ./build.sh
-codesign --verify --deep --strict dist/DictateMac.app
-dist/DictateMac.app/Contents/MacOS/DictateMac --version
-open dist/DictateMac.app
+codesign --verify --deep --strict "dist/DictateMac Phrase Insertion.app"
+"dist/DictateMac Phrase Insertion.app/Contents/MacOS/DictateMac" --version
+open "dist/DictateMac Phrase Insertion.app"
 ```
 
 The build script uses `uv.lock` dependencies in `.venv`, regenerates the icon,
@@ -844,7 +844,7 @@ obvious from any single file:
   selftest fakes it as `SECRET_KEY_DO_NOT_LEAK` and asserts it never
   leaks. Keep it that way.
 - **Smoke-test every `.app` build** before shipping:
-  `dist/DictateMac.app/Contents/MacOS/DictateMac selftest --no-mic`
+  `dist/DictateMac Phrase Insertion.app/Contents/MacOS/DictateMac selftest --no-mic`
   must be all-PASS. The bundled runtime is not the venv — a green
   source-venv selftest proves nothing about the bundle.
 - **No secrets or personal data in tracked files** — no real

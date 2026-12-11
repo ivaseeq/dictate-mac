@@ -33,4 +33,4 @@ assets/_py2app/
 
 # Release artifacts — uploaded to GitHub Releases, never committed
 DictateMac-*.zip
-DictateMac-*.zip.sha256
+DictateMac-*.zip.sha256/release/
