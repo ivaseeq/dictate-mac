@@ -16,16 +16,30 @@ else:
     BUILD_ROOTS.append(Path.home())
 
 
-def portable_code(code):
+def portable_code(code, *, build_config):
     filename = code.co_filename
     if filename.startswith(("/", "\\")):
         filename = f"<bundled>/{filename.rsplit('/', 1)[-1]}"
-    constants = tuple(portable_code(value) if isinstance(value, CodeType) else value for value in code.co_consts)
-    return code.replace(co_filename=filename, co_consts=constants)
+
+    def normalize(value):
+        if isinstance(value, CodeType):
+            return portable_code(value, build_config=build_config)
+        if isinstance(value, tuple):
+            return tuple(normalize(item) for item in value)
+        if build_config and isinstance(value, str):
+            # CPython retains its original compiler command and build flags
+            # in this module. The packaged app uses prebuilt extensions.
+            for root in BUILD_ROOTS:
+                value = value.replace(str(root) + "/", "<build-host>/")
+        return value
+
+    return code.replace(co_filename=filename, co_consts=normalize(code.co_consts))
 
 
-def portable_pyc(data):
-    return data[:16] + marshal.dumps(portable_code(marshal.loads(data[16:])))
+def portable_pyc(name, data):
+    code = marshal.loads(data[16:])
+    build_config = Path(name).name.startswith("_sysconfigdata_")
+    return data[:16] + marshal.dumps(portable_code(code, build_config=build_config))
 
 
 def audit(name, data):
@@ -44,7 +58,7 @@ def rewrite_zip(path):
         for info in source.infolist():
             data = source.read(info)
             if info.filename.endswith(".pyc"):
-                data = portable_pyc(data)
+                data = portable_pyc(info.filename, data)
             destination.writestr(info, audit(info.filename, data))
     shutil.move(staging, path)
 
@@ -60,6 +74,6 @@ for path in bundle.rglob("*"):
         else:
             data = path.read_bytes()
             if path.suffix == ".pyc":
-                data = portable_pyc(data)
+                data = portable_pyc(path, data)
                 path.write_bytes(data)
             audit(str(path.relative_to(bundle)), data)
