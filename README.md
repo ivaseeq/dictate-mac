@@ -249,8 +249,10 @@ settings while testing, restore your backup of
   previous one. Press Backspace after the text if you don't want a
   space.
 - **Where the text goes** — start in a standard text field such as TextEdit.
-  If a chat composer or remote desktop does not expose its focused text
-  field to macOS Accessibility, copy the result from the app menu.
+  In Codex Desktop for Mac, DictateMac prepares the accessibility tree when
+  Codex starts or comes to the foreground. Click the composer before you
+  dictate. If its field is still loading or focus changes during dictation,
+  use **Copy uninserted text** in the DictateMac menu.
 - **Two insertion methods** (menu → *Text insertion method*):
   - **Type keystrokes (for remote desktops)** — the default. Text is
     sent character-by-character via CGEvent Unicode events. Remote-desktop
