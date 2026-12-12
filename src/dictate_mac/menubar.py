@@ -117,7 +117,7 @@ from dictate_mac.config import (
     OUTPUT_BACKEND_QUARTZ,
     normalize_endpoint,
 )
-from dictate_mac.focus import FocusTarget
+from dictate_mac.focus import CodexAccessibility, FocusTarget
 from dictate_mac.status_panel import StatusPanel
 from dictate_mac.state import DictationMachine, Settings, State
 from dictate_mac.transcriber import (
@@ -445,7 +445,12 @@ class MenubarApp(rumps.App):
         )
         self._worker.start()
         logger.debug("menubar: state machine thread spawned")
-        super().run()
+        codex_accessibility = CodexAccessibility()
+        try:
+            codex_accessibility.start()
+            super().run()
+        finally:
+            codex_accessibility.stop()
 
     def _run_machine(self) -> None:
         """Worker-thread entry point. Runs the asyncio state machine."""
