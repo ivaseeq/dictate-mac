@@ -86,7 +86,7 @@ To *run from source* you additionally need:
   [`uv`](https://github.com/astral-sh/uv); it manages the project
   venv and the runtime deps in one shot.
 
-To *build* the `.app` from source you additionally need the Xcode
+To run TinyASR from source or build the `.app`, install the Xcode
 Command Line Tools (`xcode-select --install`) and
 [Rust 1.96 or newer with Cargo](https://www.rust-lang.org/tools/install).
 
@@ -182,35 +182,35 @@ TinyASR offers English, Russian and Ukrainian.
 
 ### Test insertion
 
-Open a blank TextEdit document and choose **Local Whisper**. Press
-**Right Option**, say a sentence, and pause. Watch for the sentence to
-appear, then say another. Press **Right Option** again to finish.
+Select **Local TinyASR (EN / RU / UK)** in the model menu if it is
+not already selected. Choose your recognition language, wait for **Ready**,
+and open a blank TextEdit document. Press **Right Option**, say a sentence,
+and pause. The sentence should appear while recording continues. Press
+**Right Option** again to finish.
 Use **Instant paste (Cmd+V)** for the fastest insertion in local editors.
 
 ## Run from source
 
 If you want the development loop — instant edits to source with no
-rebuild cycle, or a CLI daemon over SSH — install from source:
+rebuild cycle, or a CLI daemon over SSH, install from source. For the default
+TinyASR backend, install Rust 1.96 or newer with Cargo and the Xcode Command
+Line Tools, then build the helper before the first app launch:
 
 ```bash
 git clone https://github.com/ivaseeq/dictate-mac.git
 cd dictate-mac
 uv sync --locked --python 3.13
-uv run --locked dictate-mac --help
+./scripts/build-tinyasr.sh
+uv run --locked dictate-mac
 ```
 
 The CLI subcommands are usable straight from the venv:
 
 ```bash
-uv run --locked dictate-mac
-uv run --locked dictate-mac daemon
-uv run --locked dictate-mac warmup
+uv run --locked dictate-mac daemon --model-kind tinyasr
+uv run --locked dictate-mac warmup --model-kind tinyasr --skip-mic-test
 uv run --locked dictate-mac selftest
 ```
-
-To enable TinyASR when running from source, build its helper with
-`./scripts/build-tinyasr.sh`. Use `dictate-mac warmup --model-kind tinyasr
---skip-mic-test` to download and load the model.
 
 The tradeoff vs. the `.app` install: macOS TCC permissions
 (Microphone, Accessibility, Input Monitoring) attach to the **Python
