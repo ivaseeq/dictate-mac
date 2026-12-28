@@ -253,7 +253,7 @@ settings while testing, restore your backup of
 | ---------------------------- | -------------------------------------------------- |
 | **Press Right Option**       | Recording starts with a quiet tone                 |
 | Speak                        | Your voice is captured                             |
-| **Press Right Option again** | Recording stops; the remaining Local Whisper audio is recognized and inserted   |
+| **Press Right Option again** | Recording stops; any remaining audio is recognized and inserted   |
 | **Press Esc while recording**| Recording stops; text already inserted stays in the editor |
 | **Recognition fails**        | The panel reports the failure; batch/API mode can also emit a short error marker |
 
@@ -286,7 +286,8 @@ settings while testing, restore your backup of
     pasteboard representations. Turn the toggle off to keep the
     transcript on the clipboard for manual re-pasting.
 
-With **Local Whisper**, roughly half a second of quiet closes a phrase.
+With **Local TinyASR** or **Local Whisper**, roughly half a second of quiet
+closes a phrase.
 Completed phrases wait in order if recognition or output is busy. During
 long speech without a pause, output waits for a pause or Stop. Separately
 decoded phrases can lose context, especially for mixed-language terms.
@@ -303,20 +304,21 @@ legacy `osascript` output setting uses manual copy in the menu bar app.
 
 After `dictate-mac` (no arguments) launches, the icon (SF Symbol
 `waveform`, template — adapts to dark/light menu bar) appears in the
-top-right.
+top-right. This example shows a new installation using Russian.
 
 ```
 Status: Ready — press Right Option to start and stop recording
 ─────────────────
 Model (changing will restart app)
-✓ Local Whisper (mlx-community/whisper-large-v3-turbo)
+  Local Whisper (mlx-community/whisper-large-v3-turbo)
   Local Whisper Podlodka fp16 (evilfreelancer/whisper-podlodka-turbo-MLX)
   Local Whisper Podlodka q8 (evilfreelancer/whisper-podlodka-turbo-MLX)
   Local GigaAM (ai-babai/gigaam-multilingual-mlx)
   Local GigaAM v3 E2E RNNT INT8 (istupakov/gigaam-v3-onnx)
-  API (https://<your-host>/v1)
+✓ Local TinyASR (EN / RU / UK)
+  API
 ─────────────────
-Recognition language: Auto-detect
+Recognition language: Russian
 ─────────────────
 Text insertion method
 ✓ Type keystrokes (for remote desktops)
@@ -344,8 +346,9 @@ Quit
 | `Local Whisper Podlodka q8 (...)` | Clickable. Same model at 8-bit quantization — about half the RAM of fp16 with near-identical quality. |
 | `Local GigaAM (...)`       | Clickable. Switches to the local GigaAM multilingual CTC backend and restarts the daemon. The Recognition-language menu is disabled while this backend is active (the model has no language parameter). |
 | `Local GigaAM v3 E2E RNNT INT8 (...)` | Clickable. Switches to the local GigaAM v3 RNNT ONNX backend with punctuation and normalization, then restarts the daemon. The Recognition-language menu is disabled. |
+| `Local TinyASR (EN / RU / UK)` | Clickable. Switches to the local TinyASR backend and restarts the daemon. |
 | `API (<endpoint>)`         | Clickable. Opens the API credentials dialog (Endpoint / API key / Model ID). On a successful OK the dialog GETs `<endpoint>/models` to verify the endpoint + model id, persists the values, switches the active backend to API, and restarts the daemon. |
-| `Recognition language: <X>`| Clickable. Opens a submenu of `Auto-detect` and the 100 ISO-639-1 languages Whisper supports. Selecting one persists the choice and applies to the next recording (no restart). |
+| `Recognition language: <X>`| Clickable. TinyASR offers English, Russian and Ukrainian. Whisper and API modes offer `Auto-detect` and the 100 ISO-639-1 languages Whisper supports. The choice is saved and applies to the next recording without a restart. |
 | `Text insertion method`    | Disabled, descriptive header.                        |
 | `Type keystrokes (for remote desktops)` | Clickable. Default. Types character-by-character via CGEvent Unicode events — the only method that works in Citrix/RDP/VNC sessions without a shared clipboard. Persists to the config file; applies to the next dictation, no restart. |
 | `Instant paste (Cmd+V)`    | Clickable. Places the recognized text on the clipboard and pastes it with a simulated Cmd+V — instant for any text length. Persists to the config file; applies to the next dictation, no restart. |
