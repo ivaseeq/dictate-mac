@@ -74,6 +74,8 @@ MODEL_KIND_PODLODKA_FP16 = "podlodka_fp16"
 MODEL_KIND_PODLODKA_Q8 = "podlodka_q8"
 MODEL_KIND_GIGAAM = "gigaam"
 MODEL_KIND_GIGAAM_V3_E2E_RNNT = "gigaam_v3_e2e_rnnt"
+MODEL_KIND_TINYASR = "tinyasr"
+TINYASR_LANGUAGES = ("en", "ru", "uk")
 MODEL_KIND_API = "api"
 MODEL_KINDS = (
     MODEL_KIND_LOCAL,
@@ -81,8 +83,13 @@ MODEL_KINDS = (
     MODEL_KIND_PODLODKA_Q8,
     MODEL_KIND_GIGAAM,
     MODEL_KIND_GIGAAM_V3_E2E_RNNT,
+    MODEL_KIND_TINYASR,
     MODEL_KIND_API,
 )
+
+def tinyasr_language(language: str) -> str:
+    return language if language in TINYASR_LANGUAGES else "ru"
+
 
 OUTPUT_BACKEND_QUARTZ = "quartz"
 OUTPUT_BACKEND_PASTE = "paste"

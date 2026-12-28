@@ -58,6 +58,7 @@ from dictate_mac.config import (
     MODEL_KIND_LOCAL,
     MODEL_KIND_PODLODKA_FP16,
     MODEL_KIND_PODLODKA_Q8,
+    MODEL_KIND_TINYASR,
 )
 from dictate_mac.hotkey import (
     K_VK_ESCAPE,
@@ -194,7 +195,9 @@ class DictationMachine:
         self._last_result = ""
         self._uninserted_result = ""
         self._settings = settings or Settings()
-        self._live_phrases = capture_target is not None and self._settings.model_kind == MODEL_KIND_LOCAL
+        self._live_phrases = capture_target is not None and self._settings.model_kind in (
+            MODEL_KIND_LOCAL, MODEL_KIND_TINYASR,
+        )
         self._phrases = None
         self._phrase_job = None
         self._focus_job = None
@@ -333,6 +336,11 @@ class DictationMachine:
         if is_model_cached(kind):
             await self._publish_state(
                 State.LOADING_MODEL, "[warmup] loading model from cache"
+            )
+        elif kind == MODEL_KIND_TINYASR:
+            await self._publish_state(
+                State.DOWNLOADING_MODEL,
+                "[warmup] downloading TinyASR en-ru-uk (first run; ~34 MB)",
             )
         elif kind == MODEL_KIND_GIGAAM_V3_E2E_RNNT:
             await self._publish_state(
@@ -687,6 +695,7 @@ class DictationMachine:
         try:
             text = (await asyncio.to_thread(
                 asr_transcribe, np.concatenate(blocks), self._settings.language,
+                model_kind=self._settings.model_kind,
             )).strip()
         except Exception:
             if session is self._phrases:

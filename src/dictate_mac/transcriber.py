@@ -62,6 +62,7 @@ from typing import Callable, Optional
 import numpy as np
 import requests
 
+from dictate_mac import tinyasr_backend
 from dictate_mac.audio import SAMPLE_RATE as _ASR_SAMPLE_RATE
 from dictate_mac.config import (
     MODEL_KIND_API,
@@ -70,6 +71,7 @@ from dictate_mac.config import (
     MODEL_KIND_LOCAL,
     MODEL_KIND_PODLODKA_FP16,
     MODEL_KIND_PODLODKA_Q8,
+    MODEL_KIND_TINYASR,
     endpoint_scheme_ok,
     normalize_endpoint,
 )
@@ -309,7 +311,13 @@ def _do_warmup_blocking() -> None:
     """Run the actual download + load. Runs on the background thread."""
     kind = _warmup_kind
     try:
-        if kind == MODEL_KIND_GIGAAM_V3_E2E_RNNT:
+        if kind == MODEL_KIND_TINYASR:
+            if not tinyasr_backend.is_cached():
+                _emit("downloading", tinyasr_backend.REPO)
+                tinyasr_backend.model_paths()
+            _emit("loading", "")
+            tinyasr_backend.warm()
+        elif kind == MODEL_KIND_GIGAAM_V3_E2E_RNNT:
             if not _gigaam_v3_model_cached():
                 _emit("downloading", GIGAAM_V3_REPO)
                 logger.info("downloading %s (INT8) …", GIGAAM_V3_REPO)
@@ -429,6 +437,8 @@ def _local_model_path(model_kind: str = MODEL_KIND_LOCAL) -> str:
 
 def is_model_cached(model_kind: str = MODEL_KIND_LOCAL) -> bool:
     """True if the given local model is already in the HF cache."""
+    if model_kind == MODEL_KIND_TINYASR:
+        return tinyasr_backend.is_cached()
     if model_kind == MODEL_KIND_GIGAAM_V3_E2E_RNNT:
         return _gigaam_v3_model_cached()
     if model_kind == MODEL_KIND_GIGAAM:
@@ -732,6 +742,9 @@ def _load_gigaam_v3():
 
 def warm(model_kind: str = MODEL_KIND_LOCAL) -> None:
     """Force-load a local model (used by ``dictate-mac warmup``)."""
+    if model_kind == MODEL_KIND_TINYASR:
+        tinyasr_backend.warm()
+        return
     if model_kind == MODEL_KIND_GIGAAM_V3_E2E_RNNT:
         _load_gigaam_v3()
         return
@@ -1174,7 +1187,7 @@ def transcribe(
     """Run ASR on a mono 16 kHz float32 buffer; return plain text.
 
     Dispatches to :func:`_transcribe_local`, :func:`_transcribe_gigaam`,
-    :func:`_transcribe_gigaam_v3` or :func:`_transcribe_api` based on
+    :func:`_transcribe_gigaam_v3`, TinyASR or :func:`_transcribe_api` based on
     ``model_kind``. Both the stock
     whisper repo and the Podlodka variants route through
     :func:`_transcribe_local`, which selects the weights directory by
@@ -1186,6 +1199,8 @@ def transcribe(
     with a categorised message. The local paths keep their legacy
     behaviour: errors during the warmup never propagate.
     """
+    if model_kind == MODEL_KIND_TINYASR:
+        return tinyasr_backend.transcribe(audio, language)
     if model_kind == MODEL_KIND_API:
         return _transcribe_api(
             audio,

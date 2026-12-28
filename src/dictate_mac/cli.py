@@ -29,6 +29,7 @@ from dictate_mac.config import (
     MODEL_KIND_GIGAAM,
     MODEL_KIND_GIGAAM_V3_E2E_RNNT,
     MODEL_KIND_LOCAL,
+    MODEL_KIND_TINYASR,
     normalize_endpoint,
 )
 from dictate_mac.logutils import (
@@ -96,6 +97,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "GigaAM multilingual CTC model in-process (ru/en/kk/ky/uz; "
             "ignores --language). 'gigaam_v3_e2e_rnnt' runs GigaAM v3 "
             "E2E RNNT INT8 with punctuation (ignores --language). "
+            "'tinyasr' runs TinyASR (en/ru/uk, defaults to ru). "
             "'api' POSTs 16 kHz mono WAVs to a "
             "OpenAI-compatible endpoint; requires --api-endpoint, "
             "--api-key and --model-id. The CLI does NOT verify the "
@@ -220,6 +222,14 @@ def _download_model(model_kind: str = MODEL_KIND_LOCAL) -> None:
     ids, revisions and allow-patterns live in exactly one place.
     """
     from dictate_mac import transcriber
+
+    if model_kind == MODEL_KIND_TINYASR:
+        from dictate_mac import tinyasr_backend
+
+        if not tinyasr_backend.is_cached():
+            tinyasr_backend.model_paths()
+        logger.info("TinyASR model is cached")
+        return
 
     if model_kind == MODEL_KIND_GIGAAM_V3_E2E_RNNT:
         logger.info(

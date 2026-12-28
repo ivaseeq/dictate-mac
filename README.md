@@ -1,6 +1,6 @@
 # DictateMac · live phrase insertion
 
-Voice dictation for macOS with **six ASR backends** selectable at runtime:
+Voice dictation for macOS with **seven ASR backends** selectable at runtime:
 
 - **Local Whisper** — `mlx-community/whisper-large-v3-turbo` runs
   in-process via MLX on Apple Silicon (~1.8 GB RAM, works fully
@@ -18,13 +18,15 @@ Voice dictation for macOS with **six ASR backends** selectable at runtime:
 - **Local GigaAM v3 E2E RNNT INT8** — an ONNX conversion of
   `ai-sage/GigaAM-v3` (`e2e_rnnt`) running in-process on CPU (~0.9 GB
   RAM, fully offline after download, punctuation and text normalization).
+- **Local TinyASR** — `TelegramMessenger/TinyASR` runs on CPU with
+  the `en-ru-uk` model and Silero VAD (~34 MB download combined). It
+  works offline after download and recognizes one selected language.
 - **API** — any OpenAI-compatible `/v1/audio/transcriptions` endpoint
   (your gateway, a hosted service, …). No ASR model loaded; only audio
   is uploaded per recording.
 
 This fork of [vokasug/dictate-mac](https://github.com/vokasug/dictate-mac)
-adds a floating status panel and **live phrase insertion** with the standard
-Local Whisper model. Press **Right Option**, speak, and pause briefly. The
+adds a floating status panel and **live phrase insertion** with Local Whisper and Local TinyASR. Press **Right Option**, speak, and pause briefly. The
 completed phrase goes into the focused editor while recording continues.
 Press **Right Option** again to finish the queue and insert the last words.
 Esc ends capture and keeps already inserted text. Other backends and the
@@ -32,7 +34,8 @@ CLI transcribe after you stop.
 
 - 100 ISO-639-1 languages + `Auto-detect` — applies to the Whisper,
   Podlodka and API backends. The language menu is disabled for both
-  GigaAM backends because they have no language parameter.
+  GigaAM backends because they have no language parameter. TinyASR offers
+  English, Russian and Ukrainian.
 - Settings (including API credentials) persist at
   `~/.config/dictate-mac/config.json` with mode `0o600`; the API key
   is never logged
@@ -70,7 +73,8 @@ To *run* dictate-mac:
 - Any working microphone (the built-in one is fine)
 - ~302 MB for the `.app` itself, plus an optional download for the
   selected local backend's weights (~1.5 GB Whisper, ~1.5 GB Podlodka
-  fp16, ~0.8 GB Podlodka q8, ~1.2 GB GigaAM, or ~226 MB GigaAM v3 RNNT;
+  fp16, ~0.8 GB Podlodka q8, ~1.2 GB GigaAM, ~226 MB GigaAM v3 RNNT,
+  or ~34 MB TinyASR;
   downloaded on first launch of the matching local mode; **API** mode
   needs no extra disk)
 - Internet access during installation and the first local-model download.
@@ -83,7 +87,8 @@ To *run from source* you additionally need:
   venv and the runtime deps in one shot.
 
 To *build* the `.app` from source you additionally need the Xcode
-Command Line Tools (`xcode-select --install`).
+Command Line Tools (`xcode-select --install`) and
+[Rust with Cargo](https://www.rust-lang.org/tools/install).
 
 ## Install
 
@@ -146,6 +151,10 @@ choose **Local GigaAM v3 E2E RNNT INT8**. The app downloads approximately
 226 MB of ASR weights and runs them locally on CPU. Its segmentation VAD
 is included in the app.
 
+Choose **Local TinyASR (EN / RU / UK)** to use the small CPU model with
+live phrase insertion. Set the language in **Recognition language**. TinyASR
+uses Russian when the saved language is Auto-detect or outside the pack.
+
 To use an external service instead:
 
 1. Click the menu icon → **Model (changing will restart app)** →
@@ -167,6 +176,7 @@ or any of the 100 ISO-639-1 codes. The choice persists and applies
 to the next recording — no model reload. The API backend also
 forwards it per request (see [API](#api)). This menu is disabled in
 both **GigaAM** modes because neither model accepts a language argument.
+TinyASR offers English, Russian and Ukrainian.
 
 ### Test insertion
 
@@ -196,6 +206,10 @@ uv run --locked dictate-mac warmup
 uv run --locked dictate-mac selftest
 ```
 
+To enable TinyASR when running from source, build its helper with
+`./scripts/build-tinyasr.sh`. Use `dictate-mac warmup --model-kind tinyasr
+--skip-mic-test` to download and load the model.
+
 The tradeoff vs. the `.app` install: macOS TCC permissions
 (Microphone, Accessibility, Input Monitoring) attach to the **Python
 interpreter** running the script (or to Terminal/iTerm when you use
@@ -206,8 +220,8 @@ more for `com.local.dictate-mac.phrase-insertion`.
 ## Build the `.app` from source
 
 On your Apple Silicon Mac, install [uv](https://docs.astral.sh/uv/getting-started/installation/)
-and Xcode Command Line Tools. From the checked-out source or the extracted
-release archive, run:
+with Xcode Command Line Tools and Rust with Cargo. From the checked-out
+source, run:
 
 ```bash
 uv sync --locked --python 3.13
@@ -218,7 +232,9 @@ open "dist/DictateMac Phrase Insertion.app"
 ```
 
 The build script uses `uv.lock` dependencies in `.venv`, regenerates the icon,
-and packages the app with py2app. The local app uses an ad-hoc signature
+builds the TinyASR helper, and packages the app with py2app. The helper links
+[pinned TinyASR source](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b)
+under GPL-3.0-or-later. Its license is included in the bundle. The local app uses an ad-hoc signature
 without notarization. Local ASR weights download separately on first use.
 A new ad-hoc build may require macOS permissions again.
 
@@ -572,7 +588,8 @@ Schema v2 contents look like:
   sentinel `"auto"`. Ignored for `"gigaam"` and
   `"gigaam_v3_e2e_rnnt"`.
 - `model_kind` is `"local"` (default, Whisper), `"podlodka_fp16"`,
-  `"podlodka_q8"`, `"gigaam"`, `"gigaam_v3_e2e_rnnt"`, or `"api"`.
+  `"podlodka_q8"`, `"gigaam"`, `"gigaam_v3_e2e_rnnt"`, `"tinyasr"`,
+  or `"api"`.
 - The remaining three fields are only meaningful with
   `model_kind=api`.
 - `output_backend` is `"quartz"` (default, character-by-character
@@ -612,7 +629,7 @@ binary and the source venv:
 Common flags (before or after the subcommand): `--quiet`,
 `--log-level {DEBUG,INFO,WARNING,ERROR,CRITICAL}`,
 `--output {quartz,paste,osascript}`, `--language {auto|<iso-639-1>}`,
-`--model-kind {local,podlodka_fp16,podlodka_q8,gigaam,gigaam_v3_e2e_rnnt,api}`,
+`--model-kind {local,podlodka_fp16,podlodka_q8,gigaam,gigaam_v3_e2e_rnnt,tinyasr,api}`,
 `--api-endpoint <url>`, `--api-key <key>`, `--model-id <id>`. The
 last three are meaningful only with `--model-kind=api`; `daemon`
 refuses to start without the three required values when `api` is

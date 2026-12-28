@@ -626,7 +626,7 @@ def _strip_info_plist_paths(app_dist: Path) -> None:
     the bundle with ``codesign --force --deep --sign -`` immediately
     after the patch.
 
-    No-op (no patch, no re-sign) if the field is already clean.
+    Re-sign after post-build changes even when the path is already clean.
     """
     import re as _re
     import subprocess
@@ -643,14 +643,9 @@ def _strip_info_plist_paths(app_dist: Path) -> None:
         r"\1@executable_path/../Frameworks/Python.framework/Versions/3.13/Python\3"
     )
     patched, n = pattern.subn(replacement, original, count=1)
-    if n == 0:
-        print("  no PythonExecutable path leak in Info.plist — skipping")
-        return
-    plist.write_text(patched)
-    print(
-        f"  rewrote PythonExecutable in Info.plist to @executable_path "
-        f"({n} occurrence)"
-    )
+    if n:
+        plist.write_text(patched)
+        print("  rewrote PythonExecutable in Info.plist to @executable_path")
 
     # The post-build patch above invalidates the embedded code-signature
     # (it hashes Info.plist contents, and we just changed them). Re-apply
@@ -1348,6 +1343,14 @@ def main() -> None:
     # same code path that the user invokes.
     app_dist = PROJECT_ROOT / "dist" / f"{APP_NAME}.app"
     if app_dist.exists():
+        shutil.copy2(
+            PROJECT_ROOT / "build/tinyasr/release/tinyasr-runner",
+            app_dist / "Contents/MacOS/tinyasr-runner",
+        )
+        shutil.copy2(
+            PROJECT_ROOT / "native/tinyasr-runner/upstream/LICENSE",
+            app_dist / "Contents/Resources/TinyASR-LICENSE",
+        )
         _extract_native_runtime_libs(app_dist)
         _install_silero_vad_stub(app_dist)
         _install_timing_stub(app_dist)

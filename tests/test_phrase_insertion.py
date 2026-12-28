@@ -68,7 +68,8 @@ class RecordingTests(unittest.IsolatedAsyncioTestCase):
         gate = Event()
         started = Event()
 
-        def decode(audio, _language):
+        def decode(audio, _language, *, model_kind):
+            self.assertEqual(model_kind, state.MODEL_KIND_LOCAL)
             if np.isclose(audio[0], .1):
                 started.set()
                 gate.wait(2)

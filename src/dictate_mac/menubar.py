@@ -113,6 +113,9 @@ from dictate_mac.config import (
     MODEL_KIND_LOCAL,
     MODEL_KIND_PODLODKA_FP16,
     MODEL_KIND_PODLODKA_Q8,
+    MODEL_KIND_TINYASR,
+    TINYASR_LANGUAGES,
+    tinyasr_language,
     OUTPUT_BACKEND_PASTE,
     OUTPUT_BACKEND_QUARTZ,
     normalize_endpoint,
@@ -199,6 +202,10 @@ _DOWNLOAD_LABELS: dict[str, tuple[str, str]] = {
         "Downloading GigaAM model…",
         "Loading GigaAM into RAM…",
     ),
+    MODEL_KIND_TINYASR: (
+        "Downloading TinyASR model…",
+        "Loading TinyASR into RAM…",
+    ),
     MODEL_KIND_GIGAAM_V3_E2E_RNNT: (
         "Downloading GigaAM v3 RNNT model…",
         "Loading GigaAM v3 RNNT into RAM…",
@@ -264,10 +271,7 @@ class MenubarApp(rumps.App):
             self._lang_parent.add(item)
 
         # ---- model submenu -------------------------------------------
-        # Disabled header + six clickable rows: the stock local
-        # mlx-whisper row, the two Whisper-Podlodka-Turbo variant rows
-        # (fp16 / q8), two local GigaAM rows — all switching back without
-        # prompting — and an API row that opens the credentials dialog
+        # Local model rows and an API row that opens the credentials dialog
         # (see model_settings_dialog.py). The API row's title carries
         # the active endpoint host so the user knows where audio will
         # go without re-opening the dialog.
@@ -300,6 +304,10 @@ class MenubarApp(rumps.App):
         self._model_gigaam_v3_item = rumps.MenuItem(
             self._format_model_gigaam_v3_title(settings.model_kind),
             callback=self._make_model_callback(MODEL_KIND_GIGAAM_V3_E2E_RNNT),
+        )
+        self._model_tinyasr_item = rumps.MenuItem(
+            self._format_model_tinyasr_title(settings.model_kind),
+            callback=self._make_model_callback(MODEL_KIND_TINYASR),
         )
         self._model_api_item = rumps.MenuItem(
             self._format_model_api_title(settings.api_endpoint, settings.model_kind),
@@ -387,6 +395,7 @@ class MenubarApp(rumps.App):
             self._model_podlodka_q8_item,
             self._model_gigaam_item,
             self._model_gigaam_v3_item,
+            self._model_tinyasr_item,
             self._model_api_item,
             None,  # separator
             self._lang_parent,
@@ -667,8 +676,14 @@ class MenubarApp(rumps.App):
     def _format_lang_parent_title(code: str) -> str:
         return f"{LANG_PARENT_LABEL} {config_mod.display_name(code)}"
 
+    def _active_language(self) -> str:
+        language = self._settings.language
+        if self._settings.model_kind == MODEL_KIND_TINYASR:
+            return tinyasr_language(language)
+        return language
+
     def _lang_parent_title(self) -> str:
-        base = self._format_lang_parent_title(self._settings.language)
+        base = self._format_lang_parent_title(self._active_language())
         if self._settings.model_kind in (
             MODEL_KIND_GIGAAM,
             MODEL_KIND_GIGAAM_V3_E2E_RNNT,
@@ -691,9 +706,12 @@ class MenubarApp(rumps.App):
             self._lang_parent._menuitem.setEnabled_(enabled)
         except Exception:  # noqa: BLE001
             pass
-        new_title = self._lang_parent_title()
-        if self._lang_parent.title != new_title:
-            self._lang_parent.title = new_title
+        for code, item in self._lang_items.items():
+            item._menuitem.setHidden_(
+                self._settings.model_kind == MODEL_KIND_TINYASR
+                and code not in TINYASR_LANGUAGES
+            )
+        self._refresh_lang_menu()
 
     @staticmethod
     def _format_lang_item_title(code: str, display: str, active: str) -> str:
@@ -727,6 +745,11 @@ class MenubarApp(rumps.App):
             else "  "
         )
         return f"{prefix}Local GigaAM v3 E2E RNNT INT8 ({GIGAAM_V3_REPO})"
+
+    @staticmethod
+    def _format_model_tinyasr_title(active_kind: str) -> str:
+        prefix = CHECK_GLYPH if active_kind == MODEL_KIND_TINYASR else "  "
+        return f"{prefix}Local TinyASR (EN / RU / UK)"
 
     @staticmethod
     def _format_model_api_title(endpoint: str, active_kind: str) -> str:
@@ -773,7 +796,7 @@ class MenubarApp(rumps.App):
         already match. Called synchronously from ``_set_language`` —
         the 0.5 s status timer no longer drives this refresh.
         """
-        active = self._settings.language
+        active = self._active_language()
         new_parent = self._lang_parent_title()
         if self._lang_parent.title != new_parent:
             self._lang_parent.title = new_parent
@@ -985,6 +1008,9 @@ class MenubarApp(rumps.App):
         )
         if self._model_gigaam_v3_item.title != new_gigaam_v3:
             self._model_gigaam_v3_item.title = new_gigaam_v3
+        new_tinyasr = self._format_model_tinyasr_title(self._settings.model_kind)
+        if self._model_tinyasr_item.title != new_tinyasr:
+            self._model_tinyasr_item.title = new_tinyasr
         new_api = self._format_model_api_title(
             self._settings.api_endpoint, self._settings.model_kind
         )

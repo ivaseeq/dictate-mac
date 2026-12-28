@@ -62,8 +62,10 @@ echo "== build.sh: (re)generating assets/DictateMac.icns"
 "$VENV_PY" assets/icon/make_icon.py
 
 # 3) Build.
-echo "== build.sh: running py2app.build_app"
 rm -rf build dist
+echo "== build.sh: building TinyASR helper"
+scripts/build-tinyasr.sh
+echo "== build.sh: running py2app.build_app"
 "$VENV_PY" setup.py py2app
 
 APP="dist/DictateMac Phrase Insertion.app"
