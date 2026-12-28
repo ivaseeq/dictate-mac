@@ -6,9 +6,14 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
+import tarfile
+from tempfile import TemporaryDirectory
 import tomllib
 from urllib.request import urlopen
+
+from dictate_mac import __version__
 
 
 def fetch(url):
@@ -16,7 +21,7 @@ def fetch(url):
         return response.read()
 
 
-app, lock = (Path(arg) for arg in sys.argv[1:])
+app, lock, tinyasr_source = (Path(arg) for arg in sys.argv[1:])
 out = app / "Contents" / "Resources" / "ThirdPartyNotices"
 out.mkdir()
 shutil.copyfile("LICENSE", out / "DictateMac-MIT.txt")
@@ -99,3 +104,42 @@ source = f"https://github.com/PortAudio/portaudio/tree/v{match[1]}"
 (portaudio / "SOURCE.txt").write_text(source + "\n")
 (portaudio / "LICENSE.txt").write_bytes(fetch(f"https://raw.githubusercontent.com/PortAudio/portaudio/v{match[1]}/LICENSE.txt"))
 (out / "python-distributions.json").write_text(json.dumps(inventory, indent=2) + "\n")
+
+# The GPL-covered helper runs as a separate executable. Ship the source
+# needed to build it as an adjacent release asset.
+crate = Path("native/tinyasr-runner")
+upstream = crate / "upstream"
+revision = subprocess.check_output(["git", "-C", upstream, "rev-parse", "HEAD"], text=True).strip()
+source_url = f"https://github.com/ivaseeq/dictate-mac/releases/download/v{__version__}/{tinyasr_source.name}"
+component = out / "TinyASR"
+component.mkdir()
+shutil.copyfile(upstream / "LICENSE", component / "GPL-3.0.txt")
+notice = (
+    "tinyasr-runner and its linked TinyASR library: GPL-3.0-or-later\n"
+    f"Upstream: https://github.com/dkaraush/tinyasr/tree/{revision}\n"
+    f"Corresponding source: {source_url}\n"
+)
+(component / "SOURCE.txt").write_text(notice)
+
+with TemporaryDirectory() as temporary:
+    root = Path(temporary) / "tinyasr-corresponding-source"
+    (root / crate).mkdir(parents=True)
+    for file in ("Cargo.toml", "Cargo.lock"):
+        shutil.copy2(crate / file, root / crate / file)
+    shutil.copytree(crate / "src", root / crate / "src")
+    (root / upstream).mkdir()
+    for file in ("Cargo.toml", "LICENSE", "README.md"):
+        shutil.copy2(upstream / file, root / upstream / file)
+    for folder in ("src", "include"):
+        shutil.copytree(upstream / folder, root / upstream / folder)
+    (root / upstream / "REVISION").write_text(revision + "\n")
+    (root / "scripts").mkdir()
+    shutil.copy2("scripts/build-tinyasr.sh", root / "scripts/build-tinyasr.sh")
+    shutil.copyfile(upstream / "LICENSE", root / "LICENSE")
+    (root / "README.txt").write_text(
+        notice + "\nTo build on Apple Silicon, install Rust 1.96.0 and the Xcode Command Line Tools.\n"
+        "Run ./scripts/build-tinyasr.sh from this directory.\n"
+        "The executable will be at build/tinyasr/release/tinyasr-runner.\n"
+    )
+    with tarfile.open(tinyasr_source, "w:gz") as archive:
+        archive.add(root, arcname=root.name)

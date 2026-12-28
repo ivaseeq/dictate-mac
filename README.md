@@ -88,7 +88,7 @@ To *run from source* you additionally need:
 
 To *build* the `.app` from source you additionally need the Xcode
 Command Line Tools (`xcode-select --install`) and
-[Rust with Cargo](https://www.rust-lang.org/tools/install).
+[Rust 1.96 or newer with Cargo](https://www.rust-lang.org/tools/install).
 
 ## Install
 
@@ -132,8 +132,10 @@ Right Option inactive.
 
 ### Pick your backend
 
-The default is **Local Whisper** — the in-process Whisper model. You
-can use it offline after the first download.
+New installations start with **Local TinyASR**. It uses the system
+recognition language if it is English, Russian or Ukrainian, and Russian
+otherwise. Upgrades keep the saved model and language. Local models work
+offline after the first download.
 
 To use the Podlodka fine-tune instead (stronger Russian punctuation,
 ru/en focus), click the menu icon → **Model (changing will restart
@@ -220,7 +222,7 @@ more for `com.local.dictate-mac.phrase-insertion`.
 ## Build the `.app` from source
 
 On your Apple Silicon Mac, install [uv](https://docs.astral.sh/uv/getting-started/installation/)
-with Xcode Command Line Tools and Rust with Cargo. From the checked-out
+with Xcode Command Line Tools and Rust 1.96 or newer with Cargo. From the checked-out
 source, run:
 
 ```bash
@@ -234,7 +236,8 @@ open "dist/DictateMac Phrase Insertion.app"
 The build script uses `uv.lock` dependencies in `.venv`, regenerates the icon,
 builds the TinyASR helper, and packages the app with py2app. The helper links
 [pinned TinyASR source](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b)
-under GPL-3.0-or-later. Its license is included in the bundle. The local app uses an ad-hoc signature
+under GPL-3.0-or-later. The app includes its license, and each binary
+release provides the helper’s corresponding source. The local app uses an ad-hoc signature
 without notarization. Local ASR weights download separately on first use.
 A new ad-hoc build may require macOS permissions again.
 
@@ -587,9 +590,9 @@ Schema v2 contents look like:
 - `language` is either an ISO-639-1 code (`"ru"`, `"en"`, …) or the
   sentinel `"auto"`. Ignored for `"gigaam"` and
   `"gigaam_v3_e2e_rnnt"`.
-- `model_kind` is `"local"` (default, Whisper), `"podlodka_fp16"`,
+- `model_kind` is `"local"` (Whisper), `"podlodka_fp16"`,
   `"podlodka_q8"`, `"gigaam"`, `"gigaam_v3_e2e_rnnt"`, `"tinyasr"`,
-  or `"api"`.
+  or `"api"`. New configurations use `"tinyasr"`.
 - The remaining three fields are only meaningful with
   `model_kind=api`.
 - `output_backend` is `"quartz"` (default, character-by-character
@@ -782,6 +785,7 @@ rm -rf ~/.cache/huggingface/hub/models--evilfreelancer--whisper-podlodka-turbo-M
 rm -rf ~/.cache/huggingface/hub/models--ai-babai--gigaam-multilingual-mlx
 rm -rf ~/.cache/huggingface/hub/models--istupakov--gigaam-v3-onnx
 rm -rf ~/.cache/huggingface/hub/models--istupakov--silero-vad-onnx
+rm -rf ~/.cache/huggingface/hub/models--TelegramMessenger--TinyASR
 ```
 
 You can leave the granted Privacy & Security permissions in place —

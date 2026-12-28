@@ -33,7 +33,8 @@ assets/_py2app/
 
 # Release artifacts — uploaded to GitHub Releases, never committed
 DictateMac-*.zip
-DictateMac-*.zip.sha256/release/
+DictateMac-*.zip.sha256
+/release/
 
 # Pinned TinyASR source fetched by scripts/build-tinyasr.sh
 /native/tinyasr-runner/upstream/

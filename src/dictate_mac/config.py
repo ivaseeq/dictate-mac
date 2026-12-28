@@ -385,7 +385,7 @@ def load() -> PersistedSettings:
        file on disk is left untouched** so the user can repair it by
        hand.
     3. If the file does not exist (true first run)
-       → resolve the initial language, write a fresh v2 file to disk
+       → choose TinyASR and a supported language, then write a fresh v2 file to disk
        (atomic, ``0o600``), and return it.
 
     Never raises.
@@ -395,15 +395,15 @@ def load() -> PersistedSettings:
     if settings is not None:
         return settings
 
-    resolved = resolve_initial_language()
-    fresh = PersistedSettings(language=resolved)
+    resolved = tinyasr_language(resolve_initial_language())
+    fresh = PersistedSettings(language=resolved, model_kind=MODEL_KIND_TINYASR)
 
     if path.exists():
         return fresh
 
     try:
         save(fresh)
-        logger.info("wrote initial config: language=%s", resolved)
+        logger.info("wrote initial config: model_kind=%s language=%s", fresh.model_kind, resolved)
     except OSError as exc:
         logger.warning("could not write initial config at %s: %s", path, exc)
     return fresh

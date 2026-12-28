@@ -11,11 +11,12 @@ fi
 app="dist/DictateMac Phrase Insertion.app"
 macos_major=$(sw_vers -productVersion | cut -d. -f1)
 /usr/libexec/PlistBuddy -c "Set LSMinimumSystemVersion $macos_major.0" "$app/Contents/Info.plist"
-.venv/bin/python scripts/bundle-notices.py "$app" uv.lock
+mkdir -p release
+source_archive="release/TinyASR-v$version-corresponding-source.tar.gz"
+.venv/bin/python scripts/bundle-notices.py "$app" uv.lock "$source_archive"
 .venv/bin/python scripts/audit-bundle.py "$app"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
-mkdir -p release
 name="DictateMac-v$version-macos-arm64.zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "release/$name"
 (cd release && shasum -a 256 "$name" > "$name.sha256")
@@ -27,6 +28,13 @@ verified="$verify_dir/${app##*/}"
 codesign --verify --deep --strict "$verified"
 test "$("$verified/Contents/MacOS/DictateMac" --version)" = "dictate-mac $version"
 test "$(lipo -archs "$verified/Contents/MacOS/DictateMac")" = arm64
+test "$(lipo -archs "$verified/Contents/MacOS/tinyasr-runner")" = arm64
+mkdir "$verify_dir/source"
+tar -xzf "$source_archive" -C "$verify_dir/source"
+(
+    cd "$verify_dir/source/tinyasr-corresponding-source"
+    ./scripts/build-tinyasr.sh
+)
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$verified/Contents/Info.plist")" = com.local.dictate-mac.phrase-insertion
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleName' "$verified/Contents/Info.plist")" = "DictateMac Phrase Insertion"
 resources="$verified/Contents/Resources"
